@@ -2,7 +2,7 @@
   import { t } from "@deskdo/core/i18n.svelte";
   import { flip } from "svelte/animate";
   import { fly, slide } from "svelte/transition";
-  import { groupTodos } from "@deskdo/core/dates";
+  import { groupDone, groupTodos } from "@deskdo/core/dates";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import Icon from "./Icon.svelte";
@@ -21,13 +21,23 @@
     emptyText?: string;
     /** 不顯示分組標題（例如日曆上的某一天） */
     flat?: boolean;
+    /** 已完成的依完成的日子分組（「已完成」頁） */
+    byDay?: boolean;
   }
-  let { todos, done = null, today, showDone, ontoggledone, doneLimit = 50, emptyText = t("沒有待辦事項", "No to-dos"), flat = false }: Props = $props();
+  let { todos, done = null, today, showDone, ontoggledone, doneLimit = 50, emptyText = t("沒有待辦事項", "No to-dos"), flat = false, byDay = false }: Props = $props();
 
   const groups = $derived(groupTodos(todos, today, null, store.now));
   const doneShown = $derived(done ? done.slice(0, doneLimit) : []);
   const doneOpen = $derived(showDone ?? true);
 </script>
+
+{#snippet doneRows(items: Todo[])}
+  {#each items as t (t.id)}
+    <div animate:flip={{ duration: 220 }} in:fly={{ y: -8, duration: 260 }} out:slide={{ duration: 220 }}>
+      <TodoItem todo={t} {today} />
+    </div>
+  {/each}
+{/snippet}
 
 <div class="groups">
   {#each groups as g (g.key)}
@@ -63,11 +73,18 @@
     {/if}
     {#if doneOpen}
       <div transition:slide={{ duration: 200 }}>
-        {#each doneShown as t (t.id)}
-          <div animate:flip={{ duration: 220 }} in:fly={{ y: -8, duration: 260 }} out:slide={{ duration: 220 }}>
-            <TodoItem todo={t} {today} />
-          </div>
-        {/each}
+        {#if byDay}
+          {#each groupDone(doneShown, today) as g (g.day)}
+            <h3 class="ghead">
+              <span>{g.label}</span>
+              {#if g.sub}<span class="gsub">{g.sub}</span>{/if}
+              <span class="gcount">{g.items.length}</span>
+            </h3>
+            {@render doneRows(g.items)}
+          {/each}
+        {:else}
+          {@render doneRows(doneShown)}
+        {/if}
         {#if done.length > doneShown.length}
           <p class="more">{t(`還有 ${done.length - doneShown.length} 項較早完成的項目`, `${done.length - doneShown.length} more completed earlier`)}</p>
         {/if}

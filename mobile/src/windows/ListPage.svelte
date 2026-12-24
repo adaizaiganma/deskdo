@@ -26,6 +26,8 @@
     showDone?: boolean;
     ontoggledone?: () => void;
     doneLimit?: number;
+    /** 已完成的依完成的日子分組 */
+    byDay?: boolean;
     emptyText: string;
     today: string;
     fab?: { label?: string; onclick: () => void } | null;
@@ -46,6 +48,7 @@
     showDone,
     ontoggledone,
     doneLimit,
+    byDay = false,
     emptyText,
     today,
     fab = null,
@@ -66,7 +69,7 @@
   <div class="scroll">
     {#if sub}<p class="sub">{sub}</p>{/if}
     {#key listKey}
-      <TodoGroups {todos} {done} {today} {showDone} {ontoggledone} {doneLimit} {emptyText} />
+      <TodoGroups {todos} {done} {today} {showDone} {ontoggledone} {doneLimit} {byDay} {emptyText} />
     {/key}
   </div>
   {#if fab}<Fab label={fab.label} aria={t("新增待辦", "Add a to-do")} onclick={fab.onclick} />{/if}

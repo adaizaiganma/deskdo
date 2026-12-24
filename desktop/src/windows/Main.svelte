@@ -437,6 +437,7 @@
                 showDone={doneOnly ? undefined : showDone || !!searchText}
                 ontoggledone={doneOnly ? undefined : () => (showDone = !showDone)}
                 doneLimit={doneOnly ? 300 : 50}
+                byDay={doneOnly}
                 emptyText={searchText ? t(`找不到「${searchText}」`, `Nothing matches "${searchText}"`) : page.empty}
               />
             {/key}

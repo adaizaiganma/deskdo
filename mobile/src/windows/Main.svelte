@@ -220,6 +220,7 @@
           todos={allFilter === "done" ? [] : allFilter === "nodue" ? store.open.filter((t) => !t.due) : store.open}
           done={allFilter === "done" ? store.done : null}
           doneLimit={allFilter === "done" ? 300 : 50}
+          byDay={allFilter === "done"}
           emptyText={allFilter === "done" ? t(`最近 ${doneDays} 天沒有完成的項目`, `Nothing completed in the last ${doneDays} days`) : allFilter === "nodue" ? t("每件事都排好期限了", "Everything has a due date") : t("沒有待辦事項\n享受一下空白吧", "No to-dos\nEnjoy the empty space")}
           {today}
           fab={allFilter === "done" ? null : { label: t("新增待辦", "Add a to-do"), onclick: () => ui.add() }}

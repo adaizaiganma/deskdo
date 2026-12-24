@@ -189,6 +189,22 @@ export function localDate(iso: string | null): string | null {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** 已完成的依完成的那一天分組；done 要已經從新到舊排好（store.done） */
+export function groupDone(done: Todo[], today: string): { day: string; label: string; sub: string; items: Todo[] }[] {
+  const groups: { day: string; label: string; sub: string; items: Todo[] }[] = [];
+  for (const x of done) {
+    const day = localDate(x.doneAt) ?? "";
+    if (groups.at(-1)?.day !== day) {
+      const n = day ? diffDays(day, today) : NaN;
+      const date = day && `${weekday(day)} ${monthDay(day, today)}`;
+      const near = n === 0 ? t("今天", "Today") : n === 1 ? t("昨天", "Yesterday") : "";
+      groups.push({ day, label: near || date || t("更早", "Earlier"), sub: near && date, items: [] });
+    }
+    groups.at(-1)!.items.push(x);
+  }
+  return groups;
+}
+
 /** "2026-10" 加減 n 個月 */
 export function addMonths(month: string, n: number): string {
   const [y, m] = month.split("-").map(Number);

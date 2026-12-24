@@ -327,6 +327,10 @@
           {#if due.date}<span class="date">{due.date}</span>{/if}
         </button>
       {/if}
+      {#if todo.done}
+        <!-- 已完成的不能展開編輯，刪除放在這裡 -->
+        <button class="del" onclick={() => store.remove(todo)} aria-label={t(`刪除「${todo.title}」`, `Delete "${todo.title}"`)} title={t("刪除", "Delete")}><Icon name="trash" size={14} stroke={1.5} /></button>
+      {/if}
     {/if}
   </div>
   {#if next && !editing}
@@ -628,6 +632,27 @@
   }
   .due.warn .count {
     color: var(--warn);
+  }
+
+  .del {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    margin: -2px -4px -2px 0;
+    display: grid;
+    place-items: center;
+    border-radius: 6px;
+    color: var(--faint);
+  }
+  .del:hover {
+    background: var(--hover);
+    color: var(--warn);
+  }
+  /* 有滑鼠時，移到那一列才出現；觸控螢幕一直都在 */
+  @media (hover: hover) {
+    .row:not(:hover) .del:not(:focus-visible) {
+      opacity: 0;
+    }
   }
 
   /* 寬度跟著內容，右邊留白可以點擊收合 */
