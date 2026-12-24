@@ -107,6 +107,8 @@ pub struct Inner {
     last_sync: Option<String>,
     etag: Option<String>,
     pending: u32, // 進行中的修改請求數
+    /// 每次開始、完成修改都加一；抓清單的途中變了，抓到的就可能是修改前的舊資料
+    changes: u64,
     fetching: bool,
     refetch_after: bool,
     force_next: bool,
@@ -128,20 +130,7 @@ impl Shared {
     pub fn new() -> Self {
         let cache = config::load_cache().unwrap_or_default();
         Self {
-            inner: Mutex::new(Inner {
-                todos: cache.todos,
-                folders: cache.folders,
-                server_today: cache.today,
-                status: "syncing",
-                message: String::new(),
-                last_sync: None,
-                etag: None,
-                pending: 0,
-                fetching: false,
-                refetch_after: false,
-                force_next: false,
-                hidden: HashSet::new(),
-            }),
+            inner: Mutex::new(Inner::new(cache)),
             config: Mutex::new(Config::load()),
             client: reqwest::Client::new(),
             wake: Notify::new(),
@@ -179,6 +168,66 @@ fn now_iso() -> String {
 }
 
 impl Inner {
+    fn new(cache: Cache) -> Self {
+        Self {
+            todos: cache.todos,
+            folders: cache.folders,
+            server_today: cache.today,
+            status: "syncing",
+            message: String::new(),
+            last_sync: None,
+            etag: None,
+            pending: 0,
+            changes: 0,
+            fetching: false,
+            refetch_after: false,
+            force_next: false,
+            hidden: HashSet::new(),
+        }
+    }
+
+    /// 開始一個修改請求；完成時呼叫 finish
+    fn begin(&mut self) {
+        self.pending += 1;
+        self.changes += 1;
+    }
+
+    /// 抓清單的請求完成了；seen 是送出時的 changes。回傳有沒有換成新的資料
+    fn fetched(&mut self, seen: u64, r: &ApiResult) -> bool {
+        self.fetching = false;
+        let stale = seen != self.changes;
+        if stale && self.pending > 0 {
+            self.refetch_after = true;
+        }
+        if let Some(err) = &r.error {
+            self.status = if r.offline() { "offline" } else { "error" };
+            self.message = err.clone();
+            return false;
+        }
+        let mut updated = false;
+        if r.status == 200 {
+            let field = |key: &str| r.data.as_ref().and_then(|d| d.get(key)).cloned();
+            let Some(todos) = field("todos").and_then(|v| serde_json::from_value(v).ok()) else {
+                // 不是清單（例如公用 Wi-Fi 的登入頁）：留著原本的資料
+                self.status = "error";
+                self.message = tr("伺服器回應格式錯誤", "Unexpected server response").into();
+                return false;
+            };
+            if !stale {
+                self.etag = r.etag.clone();
+                self.server_today = field("today").and_then(|v| v.as_str().map(String::from));
+                self.todos = todos;
+                // 雲端版本 4 起才有資料夾；舊版沒有這個欄位就當作沒有資料夾
+                self.folders = field("folders").and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+                updated = true;
+            }
+        }
+        self.last_sync = Some(chrono::Local::now().format("%H:%M").to_string());
+        self.status = "ok";
+        self.message.clear();
+        updated
+    }
+
     /// 伺服器的「今天」（Asia/Taipei）和本機日期取較晚者
     fn today(&self) -> String {
         let local = local_today();
@@ -272,7 +321,7 @@ pub fn start_sync(app: AppHandle) {
 async fn refresh(app: &AppHandle) {
     let s = shared(app);
     let cfg = s.config();
-    let etag = {
+    let (etag, seen) = {
         let mut g = s.inner.lock().unwrap();
         if !cfg.configured() {
             g.status = "error";
@@ -296,48 +345,29 @@ async fn refresh(app: &AppHandle) {
         if show_syncing {
             g.status = "syncing";
         }
+        let seen = g.changes;
         drop(g);
         if show_syncing {
             emit(app);
         }
-        etag
+        (etag, seen)
     };
 
     let path = format!("/api/todos?doneDays={DONE_SYNC_DAYS}");
     let r = api::send(&s.client, &cfg, Method::GET, &path, None, etag.as_deref()).await;
-    {
+    let stale = {
         let mut g = s.inner.lock().unwrap();
-        g.fetching = false;
-        if let Some(err) = &r.error {
-            g.status = if r.offline() { "offline" } else { "error" };
-            g.message = err.clone();
-        } else {
-            g.last_sync = Some(chrono::Local::now().format("%H:%M").to_string());
-            if r.status == 200 && g.pending == 0 {
-                if let Some(data) = &r.data {
-                    g.etag = r.etag.clone();
-                    g.server_today = data.get("today").and_then(Value::as_str).map(String::from);
-                    g.todos = data
-                        .get("todos")
-                        .cloned()
-                        .and_then(|v| serde_json::from_value(v).ok())
-                        .unwrap_or_default();
-                    // 雲端版本 4 起才有資料夾；舊版沒有這個欄位就當作沒有資料夾
-                    g.folders = data
-                        .get("folders")
-                        .cloned()
-                        .and_then(|v| serde_json::from_value(v).ok())
-                        .unwrap_or_default();
-                    config::save_cache(&Cache {
-                        today: g.server_today.clone(),
-                        todos: g.todos.clone(),
-                        folders: g.folders.clone(),
-                    });
-                }
-            }
-            g.status = "ok";
-            g.message.clear();
+        if g.fetched(seen, &r) {
+            config::save_cache(&Cache {
+                today: g.server_today.clone(),
+                todos: g.todos.clone(),
+                folders: g.folders.clone(),
+            });
         }
+        seen != g.changes && r.error.is_none()
+    };
+    if stale {
+        s.wake(false); // 修改還沒完成的話，refresh 會等它完成
     }
     emit(app);
 }
@@ -360,6 +390,7 @@ fn finish(
     let refetch = {
         let mut g = s.inner.lock().unwrap();
         g.pending = g.pending.saturating_sub(1);
+        g.changes += 1;
         match &fail {
             None => on_ok(&mut g),
             Some((offline, msg)) => {
@@ -428,7 +459,7 @@ pub async fn add_todo(app: AppHandle, mut fields: Map<String, Value>) -> Result<
     {
         let mut g = s.inner.lock().unwrap();
         g.todos.push(local);
-        g.pending += 1;
+        g.begin();
     }
     emit(&app);
 
@@ -483,7 +514,7 @@ pub async fn update_todo(app: AppHandle, id: String, patch: Map<String, Value>) 
             v["doneAt"] = if done { Value::String(now_iso()) } else { Value::Null };
         }
         *t = serde_json::from_value::<Todo>(v).map_err(|e| e.to_string())?.normalized();
-        g.pending += 1;
+        g.begin();
         old
     };
     emit(&app);
@@ -513,7 +544,7 @@ pub async fn set_folders(app: AppHandle, folders: Vec<Folder>) -> Result<(), Str
     let cfg = s.config();
     let old = {
         let mut g = s.inner.lock().unwrap();
-        g.pending += 1;
+        g.begin();
         std::mem::replace(&mut g.folders, folders.clone())
     };
     emit(&app);
@@ -561,7 +592,7 @@ pub async fn delete_todo(app: AppHandle, id: String) -> Result<(), String> {
             next.after_id = t.after_id.clone();
             relinked.push(next.id.clone());
         }
-        g.pending += 1;
+        g.begin();
         (idx, t, relinked)
     };
     emit(&app);
@@ -608,6 +639,47 @@ mod tests {
 
     fn todo(v: Value) -> Todo {
         serde_json::from_value::<Todo>(v).unwrap().normalized()
+    }
+
+    fn list(titles: &[&str]) -> ApiResult {
+        let todos: Vec<Value> = titles.iter().map(|t| json!({ "id": t, "title": t })).collect();
+        ApiResult { status: 200, data: Some(json!({ "today": "2030-01-01", "todos": todos })), error: None, etag: Some("e".into()) }
+    }
+
+    fn titles(g: &Inner) -> Vec<&str> {
+        g.todos.iter().map(|t| t.title.as_str()).collect()
+    }
+
+    #[test]
+    fn list_fetched_before_a_change_is_ignored() {
+        let mut g = Inner::new(Cache::default());
+        assert!(g.fetched(g.changes, &list(&["a"])));
+        assert_eq!(titles(&g), ["a"]);
+
+        // 抓的途中修改開始又完成：抓到的可能是修改前的資料
+        let seen = g.changes;
+        g.begin();
+        g.pending -= 1;
+        g.changes += 1;
+        assert!(!g.fetched(seen, &list(&["old"])));
+        assert_eq!(titles(&g), ["a"]);
+
+        // 修改還沒完成：等完成後再抓
+        let seen = g.changes;
+        g.begin();
+        assert!(!g.fetched(seen, &list(&["old"])));
+        assert_eq!(titles(&g), ["a"]);
+        assert!(g.refetch_after);
+    }
+
+    #[test]
+    fn a_response_that_is_not_a_list_keeps_the_todos() {
+        let mut g = Inner::new(Cache::default());
+        g.fetched(g.changes, &list(&["a"]));
+        let html = ApiResult { status: 200, data: None, error: None, etag: None };
+        assert!(!g.fetched(g.changes, &html));
+        assert_eq!(titles(&g), ["a"]);
+        assert_eq!(g.status, "error");
     }
 
     #[test]
