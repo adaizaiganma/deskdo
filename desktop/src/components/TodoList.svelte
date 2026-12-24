@@ -3,7 +3,7 @@
   import { untrack } from "svelte";
   import { flip } from "svelte/animate";
   import { fly, slide } from "svelte/transition";
-  import { groupOf, groupTodos, type GroupKey } from "@deskdo/core/dates";
+  import { groupDone, groupOf, groupTodos, type GroupKey } from "@deskdo/core/dates";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import Icon from "./Icon.svelte";
@@ -22,6 +22,8 @@
     emptyText?: string;
     /** 只有一組時不顯示分組標題（例如「已完成」頁面） */
     flat?: boolean;
+    /** 已完成的依完成的日子分組（「已完成」頁） */
+    byDay?: boolean;
   }
   let {
     todos,
@@ -32,6 +34,7 @@
     doneLimit = 30,
     emptyText = t("沒有待辦事項", "No to-dos"),
     flat = false,
+    byDay = false,
   }: Props = $props();
 
   let editingId = $state<string | null>(null);
@@ -91,6 +94,14 @@
   {/key}
 {/snippet}
 
+{#snippet doneRows(items: Todo[])}
+  {#each items as t (t.id)}
+    <div animate:flip={{ duration: 220 }} in:fly={{ y: -8, duration: 260 }} out:slide={{ duration: 220 }}>
+      <TodoRow todo={t} {today} editing={false} onedit={() => {}} />
+    </div>
+  {/each}
+{/snippet}
+
 <div class="list">
   {#if peek && peekOnTop}{@render peekRow(peek)}{/if}
   {#each groups as g (g.key)}
@@ -99,6 +110,9 @@
         <h3 class="ghead">
           <span class={g.tone}>{g.label}</span>
           {#if g.sub}<span class="gsub">{g.sub}</span>{/if}
+          {#if g.key === "overdue"}
+            <button class="move" onclick={() => store.moveToToday(g.items)} title={t("把逾期的都改成今天到期", "Make everything overdue due today")}>{t("全部移到今天", "Move all to today")}</button>
+          {/if}
           <span class="gcount">{g.items.length}</span>
         </h3>
       {/if}
@@ -124,11 +138,18 @@
     {/if}
     {#if doneOpen}
       <div transition:slide={{ duration: 200 }}>
-        {#each doneShown as t (t.id)}
-          <div animate:flip={{ duration: 220 }} in:fly={{ y: -8, duration: 260 }} out:slide={{ duration: 220 }}>
-            <TodoRow todo={t} {today} editing={false} onedit={() => {}} />
-          </div>
-        {/each}
+        {#if byDay}
+          {#each groupDone(doneShown, today) as g (g.day)}
+            <h3 class="ghead">
+              <span>{g.label}</span>
+              {#if g.sub}<span class="gsub">{g.sub}</span>{/if}
+              <span class="gcount">{g.items.length}</span>
+            </h3>
+            {@render doneRows(g.items)}
+          {/each}
+        {:else}
+          {@render doneRows(doneShown)}
+        {/if}
         {#if done.length > doneShown.length}
           <p class="more">{t(`還有 ${done.length - doneShown.length} 項較早完成的項目`, `${done.length - doneShown.length} more completed earlier`)}</p>
         {/if}
@@ -168,6 +189,21 @@
   .gsub {
     font-weight: 400;
     color: var(--faint);
+  }
+  .move {
+    margin-left: auto;
+    padding: 1px 8px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--sub);
+  }
+  .move:hover {
+    background: var(--hover);
+    color: var(--accent);
+  }
+  .move + .gcount {
+    margin-left: 0;
   }
   .gcount {
     margin-left: auto;

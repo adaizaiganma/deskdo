@@ -1,6 +1,6 @@
 import { invoke, listen } from "./backend";
 import { isOverdue, localDate, localTime, localToday } from "./dates";
-import { collator, t } from "./i18n.svelte";
+import { collator, plural, t } from "./i18n.svelte";
 import { toast } from "./toast.svelte";
 import type { Folder, NewTodo, Prefs, Snapshot, Todo, TodoPatch, UpdateInfo } from "./types";
 
@@ -67,12 +67,21 @@ class Store {
     }, 60_000);
   }
 
+  /** 執行指令；失敗時顯示錯誤並回傳 undefined */
   async #call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | undefined> {
+    let result: T | undefined;
+    await this.#ok(async () => (result = await invoke<T>(cmd, args)));
+    return result;
+  }
+
+  /** 有沒有成功；失敗時顯示錯誤。成功時回傳什麼都有可能（網頁版是 undefined），所以不能看回傳值 */
+  async #ok(run: () => Promise<unknown>): Promise<boolean> {
     try {
-      return await invoke<T>(cmd, args);
+      await run();
+      return true;
     } catch (e) {
       toast.error(String(e));
-      return undefined;
+      return false;
     }
   }
 
@@ -109,14 +118,22 @@ class Store {
     return this.supportsSteps;
   }
 
-  /** 依序新增好幾個步驟，每一步接在前一步後面 */
-  async addSteps(steps: NewTodo[]) {
+  /**
+   * 依序新增好幾個步驟，每一步接在前一步後面（只有一個就是一般的新增）。
+   * 回傳新增了幾個：中間失敗時後面的就不送了；一個都沒有時，畫面要把使用者打的字放回去
+   */
+  async addSteps(steps: NewTodo[]): Promise<number> {
     let prev: string | undefined;
-    for (const step of steps) {
+    for (const [i, step] of steps.entries()) {
       const created = await this.add(prev ? { ...step, afterId: prev } : step);
-      if (!created?.id) return; // 失敗時已經顯示錯誤，後面的就不送了
+      if (!created?.id) {
+        // 第一個就失敗時，add 已經顯示原因了
+        if (i) toast.error(t(`只新增了前 ${i} 個步驟，「${step.title}」之後的沒有儲存`, `Only the first ${plural(i, "step")} were saved; "${step.title}" and later weren't`));
+        return i;
+      }
       prev = created.id;
     }
+    return steps.length;
   }
 
   /** 一串步驟中目前可以做的那一步（還沒輪到的步驟往前找） */
@@ -145,8 +162,9 @@ class Store {
     return this.#call<Todo>("add_todo", { fields });
   }
 
-  update(id: string, patch: TodoPatch) {
-    return this.#call("update_todo", { id, patch });
+  /** 回傳有沒有成功（失敗時已經顯示錯誤） */
+  update(id: string, patch: TodoPatch): Promise<boolean> {
+    return this.#ok(() => invoke("update_todo", { id, patch }));
   }
 
   /** 完成；畫面底部會出現「復原」 */
@@ -157,6 +175,45 @@ class Store {
       ? t(`已完成「${todo.title}」，接著：${next.title}`, `Completed "${todo.title}". Next: ${next.title}`)
       : t(`已完成「${todo.title}」`, `Completed "${todo.title}"`);
     toast.show(msg, { undo: () => this.update(todo.id, { done: false }) });
+  }
+
+  /** 把逾期的都改成今天到期；已經過了的時間拿掉（不然還是逾期），還沒到的留著。可以一次全部復原 */
+  async moveToToday(todos: Todo[]) {
+    const now = localTime();
+    const today = this.today;
+    const moves = todos
+      .filter((x) => !x.id.startsWith("tmp-") && isOverdue(x, today, now))
+      .map((x) => {
+        const dueTime = x.dueTime && x.dueTime >= now ? x.dueTime : null;
+        // 沒有動到時間就不送：舊版雲端沒有這個欄位
+        const timed = x.dueTime !== dueTime;
+        return {
+          id: x.id,
+          to: { due: today, ...(timed ? { dueTime } : {}) },
+          back: { due: x.due, ...(timed ? { dueTime: x.dueTime } : {}) },
+          same: () => {
+            const cur = this.find(x.id);
+            return cur?.due === today && cur.dueTime === dueTime;
+          },
+        };
+      });
+    if (!moves.length) return;
+    let error = "";
+    const send = async (list: { id: string; patch: TodoPatch }[]) => {
+      const ok = await Promise.all(list.map(({ id, patch }) => invoke("update_todo", { id, patch }).then(() => true, (e) => ((error = String(e)), false))));
+      const failed = ok.filter((x) => !x).length;
+      if (failed) toast.error(t(`有 ${failed} 項沒有儲存：${error}`, `${plural(failed, "to-do")} couldn't be saved: ${error}`));
+      return ok;
+    };
+    const moving = send(moves.map((m) => ({ id: m.id, patch: m.to })));
+    toast.show(t(`已把 ${moves.length} 項移到今天`, `Moved ${plural(moves.length, "to-do")} to today`), {
+      undo: async () => {
+        // 等前面的送完再改回去，順序才不會反過來；失敗的、之後又被改過的不動
+        const ok = await moving;
+        await send(moves.filter((m, i) => ok[i] && m.same()).map((m) => ({ id: m.id, patch: m.back })));
+      },
+    });
+    await moving;
   }
 
   reopen(todo: Todo) {

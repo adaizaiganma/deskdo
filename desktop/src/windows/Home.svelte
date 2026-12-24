@@ -22,11 +22,13 @@
   interface Props {
     today: string;
     matches: (t: Todo) => boolean;
+    /** 正在搜尋的字，沒有就是空字串 */
+    search: string;
     /** 頁面最上方的提示（有新版本等） */
     top?: Snippet;
     oncountdowns: () => void;
   }
-  let { today, matches, top, oncountdowns }: Props = $props();
+  let { today, matches, search, top, oncountdowns }: Props = $props();
 
   let panel = $state<ReturnType<typeof TodoPanel>>();
   export function focus() {
@@ -158,7 +160,7 @@
     <div class="when">
       {#if i18n.en}
         <span class="year">{weekday(today)} · {Number(today.slice(0, 4))}</span>
-        <h1>{monthName} {Number(today.slice(8))}</h1>
+        <h1 style:--em={Math.max(4.8, (monthName.length + 3) * 0.6)}>{monthName} {Number(today.slice(8))}</h1>
       {:else}
         <span class="year">{Number(today.slice(0, 4))}年・{weekday(today)}</span>
         <h1>{Number(today.slice(5, 7))}月{Number(today.slice(8))}日</h1>
@@ -220,7 +222,7 @@
     <header oncontextmenu={openMenu}>
       <h2>{t("待辦事項", "To-dos")}</h2>
     </header>
-    <TodoPanel bind:this={panel} doneKey="home.showDone" {matches} />
+    <TodoPanel bind:this={panel} doneKey="home.showDone" {matches} {search} />
   </section>
 </div>
 </div>
@@ -410,8 +412,8 @@
   h1 {
     margin: 0;
     white-space: nowrap;
-    /* 組件太窄時縮小到放得下（「10月12日」大約 4.8 個字寬，左右各留 18px） */
-    font-size: min(calc(44px * var(--fs, 1)), calc((100cqw - 36px) / 4.8));
+    /* 組件太窄時縮小到放得下（「10月12日」大約 4.8 個字寬，英文的月份更長；左右各留 18px） */
+    font-size: min(calc(44px * var(--fs, 1)), calc((100cqw - 36px) / var(--em, 4.8)));
     font-weight: 800;
     line-height: 1.1;
     letter-spacing: 0.01em;

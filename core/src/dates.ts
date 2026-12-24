@@ -40,6 +40,14 @@ export function addDays(iso: string, n: number): string {
   return format(d);
 }
 
+/** 和 addDays 一樣，但天數大到超出西元 1～9999 年時回傳 null（使用者可以隨便輸入數字的地方用這個） */
+export function shiftDays(iso: string, n: number): string | null {
+  const d = parse(iso);
+  d.setUTCDate(d.getUTCDate() + n);
+  const y = d.getUTCFullYear();
+  return y >= 1 && y <= 9999 ? format(d) : null;
+}
+
 /** b - a，單位為天 */
 export function diffDays(a: string, b: string): number {
   return Math.round((parse(b).getTime() - parse(a).getTime()) / 86_400_000);
@@ -181,6 +189,22 @@ export function localDate(iso: string | null): string | null {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** 已完成的依完成的那一天分組；done 要已經從新到舊排好（store.done） */
+export function groupDone(done: Todo[], today: string): { day: string; label: string; sub: string; items: Todo[] }[] {
+  const groups: { day: string; label: string; sub: string; items: Todo[] }[] = [];
+  for (const x of done) {
+    const day = localDate(x.doneAt) ?? "";
+    if (groups.at(-1)?.day !== day) {
+      const n = day ? diffDays(day, today) : NaN;
+      const date = day && `${weekday(day)} ${monthDay(day, today)}`;
+      const near = n === 0 ? t("今天", "Today") : n === 1 ? t("昨天", "Yesterday") : "";
+      groups.push({ day, label: near || date || t("更早", "Earlier"), sub: near && date, items: [] });
+    }
+    groups.at(-1)!.items.push(x);
+  }
+  return groups;
+}
+
 /** "2026-10" 加減 n 個月 */
 export function addMonths(month: string, n: number): string {
   const [y, m] = month.split("-").map(Number);
@@ -216,6 +240,12 @@ export function fullDate(iso: string): string {
 
 function daysInMonth(year: number, month: number): number {
   return new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** 那個月的第幾天；超過月底就是月底（month 是 "2026-10"） */
+export function clampDay(month: string, day: number): string {
+  const [y, m] = month.split("-").map(Number);
+  return `${month}-${String(Math.min(day, daysInMonth(y, m))).padStart(2, "0")}`;
 }
 
 /** 每年的同一天：今年還沒過就是今年，過了就是明年（2/29 在平年算 2/28） */

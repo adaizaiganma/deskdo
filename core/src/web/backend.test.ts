@@ -184,6 +184,37 @@ describe("WebBackend", () => {
     expect(calls).toHaveLength(1);
   });
 
+  it("ignores a list that was fetched before a change finished, and fetches again", async () => {
+    let answerList!: (r: Response) => void;
+    const slow = new Promise<Response>((r) => (answerList = r));
+    const calls: string[] = [];
+    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+      calls.push(init.method ?? "GET");
+      if (init.method === "PATCH") return json(todo("a", { done: true }));
+      if (calls.filter((m) => m === "GET").length === 1) return json({ today: "2030-01-01", todos: [todo("a")] });
+      if (calls.filter((m) => m === "GET").length === 2) return slow;
+      return json({ today: "2030-01-01", todos: [todo("a", { done: true })] });
+    });
+    const { b, last } = backend();
+    await b.refresh();
+    const refreshing = b.refresh(); // 這時雲端上的 a 還沒完成
+    await b.invoke("update_todo", { id: "a", patch: { done: true } });
+    expect(last().todos[0].done).toBe(true);
+    answerList(json({ today: "2030-01-01", todos: [todo("a")] }));
+    await refreshing;
+    expect(last().todos[0].done).toBe(true);
+    expect(calls).toEqual(["GET", "GET", "PATCH", "GET"]);
+  });
+
+  it("keeps the list when the response isn't a to-do list", async () => {
+    fakeFetch(json({ today: "2030-01-01", todos: [todo("a")] }), new Response("<html>Wi-Fi 登入</html>", { status: 200 }));
+    const { b, last } = backend();
+    await b.refresh();
+    await b.refresh();
+    expect(last().todos.map((t) => t.id)).toEqual(["a"]);
+    expect(last().status).toBe("error");
+  });
+
   it("rejects app-only commands", async () => {
     const { b } = backend();
     await expect(b.invoke("setup_run")).rejects.toContain("setup_run");

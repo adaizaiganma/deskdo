@@ -2,6 +2,7 @@
   import { t } from "@deskdo/core/i18n.svelte";
   import { invoke, listen } from "@deskdo/core/backend";
   import { onMount } from "svelte";
+  import { searcher } from "@deskdo/core/search";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import AddSheet from "../components/AddSheet.svelte";
@@ -74,11 +75,7 @@
     if (page?.startsWith("folder:") && !store.folders.some((f) => `folder:${f.name}` === page)) page = null;
   });
 
-  function matches(t: Todo): boolean {
-    const q = query.trim().toLowerCase();
-    if (!q) return false;
-    return [t.title, t.note, ...t.tags].some((s) => s?.toLowerCase().includes(q));
-  }
+  const matches = $derived(searcher(query));
 
   const allChips = $derived([
     { id: "open", label: t("未完成", "Open"), count: store.open.length },
@@ -223,6 +220,7 @@
           todos={allFilter === "done" ? [] : allFilter === "nodue" ? store.open.filter((t) => !t.due) : store.open}
           done={allFilter === "done" ? store.done : null}
           doneLimit={allFilter === "done" ? 300 : 50}
+          byDay={allFilter === "done"}
           emptyText={allFilter === "done" ? t(`最近 ${doneDays} 天沒有完成的項目`, `Nothing completed in the last ${doneDays} days`) : allFilter === "nodue" ? t("每件事都排好期限了", "Everything has a due date") : t("沒有待辦事項\n享受一下空白吧", "No to-dos\nEnjoy the empty space")}
           {today}
           fab={allFilter === "done" ? null : { label: t("新增待辦", "Add a to-do"), onclick: () => ui.add() }}
@@ -242,7 +240,7 @@
 
     <Drawer open={drawer} current={page} onclose={() => (drawer = false)} ongo={goPage} />
     {#if ui.adding}
-      <AddSheet defaultTag={ui.adding.tag} defaultDue={ui.adding.due} onclose={() => (ui.adding = null)} />
+      <AddSheet defaultTag={ui.adding.tag} defaultDue={ui.adding.due} initial={ui.adding.text} onclose={() => (ui.adding = null)} />
     {/if}
     {#if ui.detail}
       {#key ui.detail}

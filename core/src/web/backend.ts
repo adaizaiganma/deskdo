@@ -149,6 +149,8 @@ export class WebBackend implements Backend {
   #etag: string | null = null;
   /** 進行中的修改請求數 */
   #pending = 0;
+  /** 每次開始、完成修改都加一；抓清單的途中變了，抓到的就可能是修改前的舊資料 */
+  #changes = 0;
   #fetching = false;
   #refetchAfter = false;
   #forceNext = false;
@@ -368,6 +370,7 @@ export class WebBackend implements Backend {
     }
     if (this.#fetching) return;
     this.#fetching = true;
+    const seen = this.#changes;
     const force = this.#forceNext;
     this.#forceNext = false;
     const etag = force ? null : this.#etag;
@@ -379,15 +382,20 @@ export class WebBackend implements Backend {
     const r = await send("GET", `/api/todos?doneDays=${DONE_SYNC_DAYS}`, undefined, etag);
     this.#fetching = false;
     this.#checkAuth(r);
+    const stale = seen !== this.#changes;
     if (r.error) {
       this.#status = r.status === 0 ? "offline" : "error";
       this.#message = r.error;
+    } else if (r.status === 200 && !Array.isArray(r.data?.todos)) {
+      // 不是清單（例如公用 Wi-Fi 的登入頁）：留著原本的資料
+      this.#status = "error";
+      this.#message = t("伺服器回應格式錯誤", "Unexpected server response");
     } else {
       this.#lastSync = new Date().toTimeString().slice(0, 5);
-      if (r.status === 200 && this.#pending === 0 && r.data) {
+      if (r.status === 200 && !stale) {
         this.#etag = r.etag;
         this.#serverToday = typeof r.data.today === "string" ? r.data.today : null;
-        this.#todos = Array.isArray(r.data.todos) ? r.data.todos : [];
+        this.#todos = r.data.todos;
         // 雲端版本 4 起才有資料夾；舊版沒有這個欄位就當作沒有資料夾
         this.#folders = Array.isArray(r.data.folders) ? r.data.folders : [];
         saveCache({ today: this.#serverToday, todos: this.#todos, folders: this.#folders });
@@ -396,6 +404,9 @@ export class WebBackend implements Backend {
       this.#message = "";
     }
     this.#emitState();
+    if (stale && this.#pending > 0) this.#refetchAfter = true;
+    // 抓的途中有修改完成，或又按了一次重新整理：馬上再抓一次
+    else if (!r.error && (stale || this.#forceNext)) await this.refresh();
   }
 
   // ---- 修改（先更新畫面，失敗再復原） ----
@@ -405,9 +416,15 @@ export class WebBackend implements Backend {
     return r.status === 0 ? [true, t("離線中，修改未儲存", "Offline, the change wasn't saved")] : [false, r.error];
   }
 
+  #begin() {
+    this.#pending++;
+    this.#changes++;
+  }
+
   /** 修改請求完成後呼叫。成功時套用伺服器回傳的資料，失敗時復原並 reject 錯誤訊息 */
   #finish(fail: [boolean, string] | null, onOk: () => void, undo: () => void) {
     this.#pending = Math.max(0, this.#pending - 1);
+    this.#changes++;
     if (fail) {
       undo();
       this.#status = fail[0] ? "offline" : "error";
@@ -445,7 +462,7 @@ export class WebBackend implements Backend {
         afterId: strField(fields, "afterId"),
       }),
     );
-    this.#pending++;
+    this.#begin();
     this.#emitState();
 
     const r = await send("POST", "/api/todos", fields);
@@ -475,7 +492,7 @@ export class WebBackend implements Backend {
     const next = { ...old, ...patch } as Todo;
     if (typeof patch.done === "boolean") next.doneAt = patch.done ? new Date().toISOString() : null;
     this.#todos[i] = normalized(next);
-    this.#pending++;
+    this.#begin();
     this.#emitState();
 
     const r = await send("PATCH", `/api/todos/${encodeURIComponent(id)}`, patch);
@@ -492,7 +509,7 @@ export class WebBackend implements Backend {
   async #setFolders(folders: Folder[]) {
     const old = this.#folders;
     this.#folders = folders.map((f) => ({ name: f.name, tags: [...f.tags] }));
-    this.#pending++;
+    this.#begin();
     this.#emitState();
 
     const r = await send("PUT", "/api/folders", { folders });
@@ -523,7 +540,7 @@ export class WebBackend implements Backend {
         next.afterId = todo.afterId ?? null;
         relinked.push(next.id);
       }
-    this.#pending++;
+    this.#begin();
     this.#emitState();
 
     const r = await send("DELETE", `/api/todos/${encodeURIComponent(id)}`);

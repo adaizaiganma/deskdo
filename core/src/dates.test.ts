@@ -1,7 +1,8 @@
 import { describe, expect, test } from "vitest";
-import { addMonths, dayDistance, fullDate, longDate, monthGrid, monthTitle, nextYearly, rowDue, spanParts, spanText } from "./dates";
+import { addMonths, dayDistance, fullDate, groupDone, longDate, monthGrid, monthTitle, nextYearly, rowDue, spanParts, spanText } from "./dates";
 import { i18n } from "./i18n.svelte";
 import { QUOTES, quoteOf } from "./quotes";
+import type { Todo } from "./types";
 
 describe("addMonths", () => {
   test("within and across years", () => {
@@ -96,4 +97,16 @@ describe("english", () => {
       i18n.pref = "zh";
     }
   });
+});
+
+test("groupDone splits completed to-dos by the day they were done", () => {
+  const done = (id: string, doneAt: string | null) => ({ id, doneAt }) as Todo;
+  const at = (day: number, hour: number) => new Date(2026, 9, day, hour).toISOString();
+  const groups = groupDone([done("a", at(10, 9)), done("b", at(10, 1)), done("c", at(9, 23)), done("d", at(5, 8)), done("e", null)], "2026-10-10");
+  expect(groups.map((g) => [g.label, g.sub, g.items.map((x) => x.id).join("")])).toEqual([
+    ["今天", "週六 10/10", "ab"],
+    ["昨天", "週五 10/9", "c"],
+    ["週一 10/5", "", "d"],
+    ["更早", "", "e"],
+  ]);
 });

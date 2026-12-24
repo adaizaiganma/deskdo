@@ -9,6 +9,7 @@
   import Toast from "../components/Toast.svelte";
   import TodoList from "../components/TodoList.svelte";
   import { longDate } from "@deskdo/core/dates";
+  import { searcher } from "@deskdo/core/search";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import Countdowns from "./Countdowns.svelte";
@@ -46,6 +47,8 @@
   /** 電腦版的搜尋框平常收起來，按 Ctrl+F 才打開 */
   let searchOpen = $state(false);
   const showSearch = $derived(searchOpen || !!query);
+  const searchText = $derived(query.trim());
+  const matches = $derived(searcher(query));
 
   /** 網頁版（寬螢幕）：沒有標題列、設定精靈，雲端由電腦版更新 */
   const web = !!store.prefs?.web;
@@ -57,7 +60,7 @@
   const today = $derived(store.today);
   const open = $derived(store.open);
   /** 頁面上列出的待辦：搜尋時也找得到還沒輪到的步驟 */
-  const list = $derived(query.trim() ? store.allOpen : store.open);
+  const list = $derived(searchText ? store.allOpen : store.open);
   const doneDays = $derived(store.prefs?.doneSyncDays ?? 30);
 
   const nav: { id: View; label: string; icon: IconName; count: () => number }[] = [
@@ -112,6 +115,19 @@
     } catch {}
   }
 
+  function clearSearch() {
+    query = "";
+    searchOpen = false;
+  }
+
+  /** 倒數日、設定、整理標籤沒有待辦可以找：開始打字就到「全部」，側欄維持展開才能繼續打 */
+  function onSearch() {
+    if (!searchText || view === "home" || view === "all" || view === "calendar") return;
+    allFilter = "open";
+    view = "all";
+    clearScope();
+  }
+
   async function openSearch() {
     if (collapsed) toggleSidebar();
     searchOpen = true;
@@ -155,12 +171,6 @@
     showDone = false;
   }
 
-  function matches(t: Todo): boolean {
-    const q = query.trim().toLowerCase();
-    if (!q) return true;
-    return [t.title, t.note, ...t.tags].some((s) => s?.toLowerCase().includes(q));
-  }
-
   /** 每個頁面要顯示的內容 */
   const page = $derived.by(() => {
     switch (view) {
@@ -191,7 +201,8 @@
       title: all,
       sub: where + t(`${scopeOpen.length} 項待辦`, `${scopeOpen.length} to-dos`),
       todos,
-      done: null,
+      // 搜尋時也列出已經完成的
+      done: searchText ? scopeDone : null,
       defaultTag: scopeTag,
       defaultDue: null,
       empty: scopeTag
@@ -290,13 +301,21 @@
             bind:this={search}
             bind:value={query}
             placeholder={t("搜尋", "Search")}
-            onkeydown={(e) => e.key === "Escape" && ((query = ""), (searchOpen = false))}
+            oninput={onSearch}
+            onkeydown={(e) => e.key === "Escape" && clearSearch()}
             onblur={() => !query && (searchOpen = false)}
           />
         </label>
       {/if}
 
       <nav>
+        {#if web && (collapsed || !showSearch)}
+          <!-- 平板沒有 Ctrl+F，要有看得到的搜尋 -->
+          <button class="nav" onclick={openSearch} title={collapsed ? t("搜尋", "Search") : undefined}>
+            <span class="nicon" class:accent={!!searchText}><Icon name="search" /></span>
+            <span class="nlabel">{t("搜尋", "Search")}</span>
+          </button>
+        {/if}
         {#each nav as n (n.id)}
           <button class="nav" class:on={view === n.id || (n.id === "all" && view === "folders")} onclick={() => go(n.id)} title={collapsed ? n.label : undefined}>
             <span class="nicon" class:accent={n.id === "home"}><Icon name={n.icon} /></span>
@@ -309,7 +328,7 @@
       {#if web}
         <!-- 網頁版和手機版一樣：設定是最下面的一列 -->
         <div class="side-foot rows">
-          <SyncStatus compact={collapsed} />
+          <SyncStatus dot={collapsed} />
           <button class="nav" class:on={view === "settings"} onclick={() => go("settings")} title={collapsed ? t("設定", "Settings") : undefined}>
             <span class="nicon"><Icon name="settings" /></span>
             <span class="nlabel">{t("設定", "Settings")}</span>
@@ -318,7 +337,7 @@
         </div>
       {:else}
         <div class="side-foot">
-          <SyncStatus compact={narrow} />
+          <SyncStatus dot={narrow} />
           <button class="icon-btn" class:on={view === "settings"} onclick={() => go("settings")} aria-label={t("設定", "Settings")} title={t("設定", "Settings")}>
             <Icon name="settings" />
           </button>
@@ -327,10 +346,17 @@
     </aside>
 
     <main>
+      {#if collapsed && searchText && (view === "home" || view === "all" || view === "calendar")}
+        <!-- 側欄收起來時看不到搜尋框：讓人知道清單被篩選了，也可以直接清除 -->
+        <div class="search-chip">
+          <button onclick={openSearch} title={t("修改搜尋", "Edit search")}><Icon name="search" size={13} /><span>{searchText}</span></button>
+          <button class="x" onclick={clearSearch} aria-label={t("清除搜尋", "Clear search")} title={t("清除搜尋", "Clear search")}><Icon name="close" size={12} /></button>
+        </div>
+      {/if}
       {#if view === "settings"}
         <div class="scroll"><Settings onsetup={(mode) => (wizard = mode)} /></div>
       {:else if view === "home"}
-        <Home bind:this={quickAdd} {today} {matches} top={banners} oncountdowns={() => go("countdown")} />
+        <Home bind:this={quickAdd} {today} {matches} search={searchText} top={banners} oncountdowns={() => go("countdown")} />
       {:else if view === "countdown"}
         <div class="scroll"><Countdowns {today} /></div>
       {:else if view === "folders"}
@@ -398,7 +424,7 @@
               </div>
             {/if}
             {#if view === "calendar"}
-              <Calendar bind:this={quickAdd} {today} {matches} searching={!!query.trim()} />
+              <Calendar bind:this={quickAdd} {today} {matches} searching={!!searchText} />
             {:else}
             {#if !doneOnly}
               <QuickAdd bind:this={quickAdd} defaultTag={page.defaultTag} defaultDue={page.defaultDue} />
@@ -408,10 +434,11 @@
                 todos={page.todos.filter(matches)}
                 done={page.done ? page.done.filter(matches) : null}
                 {today}
-                showDone={doneOnly ? undefined : showDone || !!query.trim()}
+                showDone={doneOnly ? undefined : showDone || !!searchText}
                 ontoggledone={doneOnly ? undefined : () => (showDone = !showDone)}
                 doneLimit={doneOnly ? 300 : 50}
-                emptyText={query.trim() ? t(`找不到「${query.trim()}」`, `Nothing matches "${query.trim()}"`) : page.empty}
+                byDay={doneOnly}
+                emptyText={searchText ? t(`找不到「${searchText}」`, `Nothing matches "${searchText}"`) : page.empty}
               />
             {/key}
             {/if}
@@ -672,6 +699,41 @@
     width: min(420px, calc(100% - 32px));
     transform: translateX(-50%);
     bottom: 20px;
+  }
+  /* 側欄收合時的搜尋：浮在內容上方中間 */
+  .search-chip {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    max-width: min(320px, calc(100% - 32px));
+    height: 32px;
+    border-radius: 999px;
+    background: var(--raised);
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    box-shadow: var(--pop-shadow);
+    font-size: 13px;
+  }
+  .search-chip button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    height: 100%;
+    padding: 0 4px 0 12px;
+  }
+  .search-chip span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .search-chip .x {
+    flex: none;
+    padding: 0 12px 0 8px;
   }
   .body.solo {
     display: block;

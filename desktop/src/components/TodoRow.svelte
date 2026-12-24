@@ -3,6 +3,9 @@
   import { untrack } from "svelte";
   import { fade, slide } from "svelte/transition";
   import { addDays, localDate, monthDay, nextMonday, relativeDue, rowDue } from "@deskdo/core/dates";
+  import { Draft } from "@deskdo/core/draft";
+  import { findLinks } from "@deskdo/core/findlinks";
+  import { openLink } from "@deskdo/core/open";
   import { parseQuickAdd } from "@deskdo/core/quickadd";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo, TodoPatch } from "@deskdo/core/types";
@@ -71,11 +74,13 @@
   let wasEditing = false;
   /** 草稿是從哪一筆載入的。這一列換成顯示別筆時（例如在步驟之間切換），不能把草稿存到別筆上 */
   let draftId: string | null = null;
+  let draft: Draft | null = null;
   $effect(() => {
     const now = editing;
     untrack(() => {
       if (now && !wasEditing) {
         draftId = todo.id;
+        draft = new Draft(todo);
         draftTitle = todo.title;
         draftNote = todo.note ?? "";
         draftDue = todo.due;
@@ -101,18 +106,8 @@
 
   function commit() {
     if (draftId !== todo.id) return;
-    const p: TodoPatch = {};
-    const title = draftTitle.trim();
-    if (title && title !== todo.title) p.title = title;
-    const note = draftNote.trim() || null;
-    if (note !== (todo.note ?? null)) p.note = note;
-    if (draftDue !== todo.due) p.due = draftDue;
-    // 沒有期限就沒有時間（雲端也會清掉）
-    const time = draftDue ? draftTime : null;
-    if (time !== todo.dueTime) p.dueTime = time;
-    if (draftTags.join("\n") !== todo.tags.join("\n")) p.tags = [...draftTags];
-    if (draftPriority !== todo.priority) p.priority = draftPriority;
-    if (Object.keys(p).length) patch(p);
+    const id = todo.id;
+    draft?.save({ title: draftTitle, note: draftNote, due: draftDue, dueTime: draftTime, tags: draftTags, priority: draftPriority }, (p) => store.update(id, p));
   }
 
   function toggle() {
@@ -127,6 +122,9 @@
     // 送出失敗、項目被復原時，把打勾狀態還原
     setTimeout(() => (checking = false), 2000);
   }
+
+  /** 標題、備註裡的網址，編輯時列在備註下面可以點 */
+  const links = $derived(editing ? findLinks(`${draftTitle}\n${draftNote}`) : []);
 
   let dateInput = $state<HTMLInputElement>();
   function pickDate() {
@@ -212,15 +210,21 @@
   }
 
   /** 新增下一步；可以用快速新增的語法（@期限、#標籤、!），沒寫標籤就沿用這一筆的 */
-  function addStep() {
+  async function addStep() {
     const step = parseQuickAdd(query, today);
     if (!step) return;
     if (step.priority === "low" && !store.canUseLow()) return;
     if (step.dueTime && !store.canUseV6("time")) return;
     if ((step.tags?.length ?? 0) > 1 && !store.canUseV6("tags")) return;
-    store.add({ ...(draftTags.length ? { tags: draftTags } : {}), ...step, afterId: todo.id });
+    const sent = query;
     query = "";
     panel = null;
+    const created = await store.add({ ...(draftTags.length ? { tags: draftTags } : {}), ...step, afterId: todo.id });
+    // 沒有存成功就把字放回來，除非已經在做別的
+    if (!created && editing && !panel) {
+      panel = "new";
+      query = sent;
+    }
   }
 
   function link(t: Todo) {
@@ -322,6 +326,10 @@
           <span class="count">{due.count}</span>
           {#if due.date}<span class="date">{due.date}</span>{/if}
         </button>
+      {/if}
+      {#if todo.done}
+        <!-- 已完成的不能展開編輯，刪除放在這裡 -->
+        <button class="del" onclick={() => store.remove(todo)} aria-label={t(`刪除「${todo.title}」`, `Delete "${todo.title}"`)} title={t("刪除", "Delete")}><Icon name="trash" size={14} stroke={1.5} /></button>
       {/if}
     {/if}
   </div>
@@ -463,6 +471,13 @@
         </div>
       {/if}
       <textarea class="note" placeholder={t("備註…", "Note…")} bind:value={draftNote} onblur={commit} aria-label={t("備註", "Note")}></textarea>
+      {#if links.length}
+        <div class="links">
+          {#each links as l (l.url)}
+            <button onclick={() => openLink(l.url)} title={`${t("在瀏覽器打開", "Open in browser")}\n${l.url}`}><Icon name="open" size={12} stroke={1.5} /><span>{l.label}</span></button>
+          {/each}
+        </div>
+      {/if}
       <div class="foot">
         <span>{source}{created ? ` · ${t(`${monthDay(created, today)} 建立`, `Created ${monthDay(created, today)}`)}` : ""}</span>
         <span class="grow"></span>
@@ -617,6 +632,27 @@
   }
   .due.warn .count {
     color: var(--warn);
+  }
+
+  .del {
+    flex: none;
+    width: 26px;
+    height: 26px;
+    margin: -2px -4px -2px 0;
+    display: grid;
+    place-items: center;
+    border-radius: 6px;
+    color: var(--faint);
+  }
+  .del:hover {
+    background: var(--hover);
+    color: var(--warn);
+  }
+  /* 有滑鼠時，移到那一列才出現；觸控螢幕一直都在 */
+  @media (hover: hover) {
+    .row:not(:hover) .del:not(:focus-visible) {
+      opacity: 0;
+    }
   }
 
   /* 寬度跟著內容，右邊留白可以點擊收合 */
@@ -810,6 +846,36 @@
   }
   .note::placeholder {
     color: var(--faint);
+  }
+  .links {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    margin-top: -2px;
+  }
+  .links button {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    max-width: 100%;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: left;
+    color: var(--accent);
+  }
+  .links button:hover {
+    background: var(--hover);
+    text-decoration: underline;
+  }
+  .links button :global(svg) {
+    flex: none;
+    transform: translateY(1.5px);
+  }
+  .links span {
+    overflow-wrap: anywhere;
   }
   .foot {
     display: flex;

@@ -3,9 +3,12 @@
   import { onDestroy, untrack } from "svelte";
   import { fly } from "svelte/transition";
   import { addDays, localDate, longDate, monthDay, nextMonday, relativeDue, rowDue } from "@deskdo/core/dates";
+  import { Draft } from "@deskdo/core/draft";
+  import { findLinks } from "@deskdo/core/findlinks";
+  import { openLink as openUrl } from "@deskdo/core/open";
   import { parseQuickAdd } from "@deskdo/core/quickadd";
   import { store } from "@deskdo/core/store.svelte";
-  import type { Todo, TodoPatch } from "@deskdo/core/types";
+  import type { Todo } from "@deskdo/core/types";
   import { closeOnBack } from "../lib/back.svelte";
   import { ui } from "../lib/ui.svelte";
   import Icon from "./Icon.svelte";
@@ -21,11 +24,14 @@
   const start = untrack(() => store.find(id));
   let title = $state(start?.title ?? "");
   let note = $state(start?.note ?? "");
+  /** 標題、備註裡的網址，列在備註下面可以點 */
+  const links = $derived(findLinks(`${title}\n${note}`));
   let due = $state<string | null>(start?.due ?? null);
   /** 期限的時間；null 是一整天 */
   let dueTime = $state<string | null>(start?.dueTime ?? null);
   let tags = $state<string[]>([...(start?.tags ?? [])]);
   let priority = $state<Todo["priority"]>(start?.priority ?? "normal");
+  const draft = start ? new Draft(start) : null;
   /** 刪掉了就不用再存 */
   let removed = false;
 
@@ -41,20 +47,8 @@
   }
 
   function commit() {
-    const t = store.find(id);
-    if (!t || removed) return;
-    const p: TodoPatch = {};
-    const tt = title.trim();
-    if (tt && tt !== t.title) p.title = tt;
-    const n = note.trim() || null;
-    if (n !== (t.note ?? null)) p.note = n;
-    if (due !== t.due) p.due = due;
-    // 沒有期限就沒有時間（雲端也會清掉）
-    const time = due ? dueTime : null;
-    if (time !== t.dueTime) p.dueTime = time;
-    if (tags.join("\n") !== t.tags.join("\n")) p.tags = [...tags];
-    if (priority !== t.priority) p.priority = priority;
-    if (Object.keys(p).length) store.update(id, p);
+    if (!store.find(id) || removed) return;
+    draft?.save({ title, note, due, dueTime, tags, priority }, (p) => store.update(id, p));
   }
   onDestroy(commit);
 
@@ -177,15 +171,21 @@
   }
 
   /** 新增下一步；可以用快速新增的語法（@期限、#標籤、!），沒寫標籤就沿用這一筆的 */
-  function addStep() {
+  async function addStep() {
     const step = parseQuickAdd(stepText, today);
     if (!step) return;
     if (step.priority === "low" && !store.canUseLow()) return;
     if (step.dueTime && !store.canUseV6("time")) return;
     if ((step.tags?.length ?? 0) > 1 && !store.canUseV6("tags")) return;
-    store.add({ ...(tags.length ? { tags } : {}), ...step, afterId: id });
+    const sent = stepText;
     stepText = "";
     stepInput = false;
+    const created = await store.add({ ...(tags.length ? { tags } : {}), ...step, afterId: id });
+    // 沒有存成功就把字放回來，除非已經開始打下一個
+    if (!created && !stepText) {
+      stepText = sent;
+      stepInput = true;
+    }
   }
 
   function stepKey(e: KeyboardEvent) {
@@ -362,6 +362,13 @@
           <span class="sr">{t("備註", "Note")}</span>
           <textarea class="note" placeholder={t("加上備註", "Add a note")} bind:value={note} onblur={commit}></textarea>
         </label>
+        {#if links.length}
+          <div class="links">
+            {#each links as l (l.url)}
+              <button onclick={() => openUrl(l.url)}><Icon name="link" size={18} /><span>{l.label}</span></button>
+            {/each}
+          </div>
+        {/if}
       </div>
 
       <p class="meta">{source}{created ? ` · ${t(`${monthDay(created, today)} 建立`, `Created ${monthDay(created, today)}`)}` : ""}{todo.done && todo.doneAt ? ` · ${t(`${monthDay(localDate(todo.doneAt) ?? today, today)} 完成`, `Done ${monthDay(localDate(todo.doneAt) ?? today, today)}`)}` : ""}</p>
@@ -667,6 +674,31 @@
   .step-input::placeholder,
   .search::placeholder {
     color: var(--faint);
+  }
+  .links {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 4px 24px 0 52px;
+  }
+  .links button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 100%;
+    min-height: 44px;
+    padding: 6px 8px;
+    border-radius: 12px;
+    font-size: 14px;
+    line-height: 1.4;
+    text-align: left;
+    color: var(--accent);
+  }
+  .links button :global(svg) {
+    flex: none;
+  }
+  .links span {
+    overflow-wrap: anywhere;
   }
   .meta {
     margin: 8px 0 0;

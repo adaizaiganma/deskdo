@@ -45,7 +45,8 @@ pub fn create_widget(app: &AppHandle) -> tauri::Result<()> {
     // 貼在桌面上：Z-order 管理見 desktop_layer.rs。前端載入完成後呼叫 widget_ready 才顯示
     #[cfg(windows)]
     if let Ok(h) = w.hwnd() {
-        crate::desktop_layer::attach(h.0 as isize);
+        let app = app.clone();
+        crate::desktop_layer::attach(h.0 as isize, move |event| widget_event(&app, event));
     }
     // 視窗出現前先套用毛玻璃（主題由前端載入後的 set_widget_theme 更新）
     apply_widget_backdrop(app);
@@ -72,21 +73,47 @@ pub fn create_main(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// 至少有一部分在某個螢幕上（例如外接螢幕拔掉後就不在了）；兩個參數都是 [x, y, w, h]
+fn on_screen([x, y, w, h]: [i32; 4], screens: &[[i32; 4]]) -> bool {
+    screens.iter().any(|&[sx, sy, sw, sh]| x < sx + sw && x + w > sx && y < sy + sh && y + h > sy)
+}
+
 fn restore_bounds(w: &WebviewWindow, bounds: Option<[i32; 4]>) -> bool {
-    let Some([x, y, bw, bh]) = bounds else { return false };
+    let Some(b @ [x, y, bw, bh]) = bounds else { return false };
     if bw < 100 || bh < 100 {
         return false;
     }
-    // 確認至少有一部分在某個螢幕上（例如外接螢幕拔掉後）
-    let visible = w.available_monitors().unwrap_or_default().iter().any(|m| {
-        let (p, s) = (m.position(), m.size());
-        x < p.x + s.width as i32 && x + bw > p.x && y < p.y + s.height as i32 && y + bh > p.y
-    });
+    let screens: Vec<[i32; 4]> = w
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| [m.position().x, m.position().y, m.size().width as i32, m.size().height as i32])
+        .collect();
+    let visible = on_screen(b, &screens);
     if visible {
         let _ = w.set_position(PhysicalPosition::new(x, y));
-        let _ = w.set_size(PhysicalSize::new(bw as u32, bh as u32));
+        set_inner_size(w, bw, bh);
     }
     visible
+}
+
+/// 沒有標題列的視窗剛建立時，第一次 set_size 會把標題列的高度也算進去，結果比要求的高一截；
+/// 存起來再還原就會每次啟動都長高一點。所以設完量一次：不對就照原樣再設一次（這時就準了），
+/// 還是不對才補上差的部分。
+fn set_inner_size(w: &WebviewWindow, width: i32, height: i32) {
+    let (mut rw, mut rh) = (width, height);
+    for attempt in 0..3 {
+        let _ = w.set_size(PhysicalSize::new(rw.max(1) as u32, rh.max(1) as u32));
+        let Ok(got) = w.inner_size() else { return };
+        let (dw, dh) = (got.width as i32 - width, got.height as i32 - height);
+        if dw == 0 && dh == 0 {
+            return;
+        }
+        if attempt > 0 {
+            rw -= dw;
+            rh -= dh;
+        }
+    }
 }
 
 static WIDGET_DARK: AtomicBool = AtomicBool::new(true);
@@ -134,25 +161,21 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
                 let _ = window.hide();
             }
         }
-        WindowEvent::Moved(_) | WindowEvent::Resized(_) => schedule_save_bounds(window),
+        // 小工具只在使用者自己拖曳完才存（見 widget_event）
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) if window.label() == "main" => schedule_save_main(window),
         _ => {}
     }
 }
 
-static BOUNDS_GEN: [AtomicU64; 2] = [AtomicU64::new(0), AtomicU64::new(0)];
+static MAIN_GEN: AtomicU64 = AtomicU64::new(0);
 
 /// 拖曳或調整大小停下來 600ms 後才存檔
-fn schedule_save_bounds(window: &Window) {
-    let idx = match window.label() {
-        "widget" => 0,
-        "main" => 1,
-        _ => return,
-    };
-    let gen = BOUNDS_GEN[idx].fetch_add(1, Ordering::SeqCst) + 1;
+fn schedule_save_main(window: &Window) {
+    let gen = MAIN_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     let w = window.clone();
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_millis(600)).await;
-        if BOUNDS_GEN[idx].load(Ordering::SeqCst) != gen {
+        if MAIN_GEN.load(Ordering::SeqCst) != gen {
             return;
         }
         let hidden = !w.is_visible().unwrap_or(false);
@@ -160,15 +183,43 @@ fn schedule_save_bounds(window: &Window) {
             return;
         }
         let (Ok(p), Ok(s)) = (w.outer_position(), w.inner_size()) else { return };
-        let bounds = Some([p.x, p.y, s.width as i32, s.height as i32]);
         let sh = shared(w.app_handle());
         let mut c = sh.config.lock().unwrap();
-        if idx == 0 {
-            c.widget_bounds = bounds;
-        } else {
-            c.main_bounds = bounds;
-        }
+        c.main_bounds = Some([p.x, p.y, s.width as i32, s.height as i32]);
         c.save();
+    });
+}
+
+static WIDGET_GEN: AtomicU64 = AtomicU64::new(0);
+
+/// 小工具的位置和大小只記使用者自己拖曳的結果。
+/// 螢幕拔掉、解析度改變時 Windows 也會搬動視窗，那種不能存，否則原本的位置就不見了；
+/// 等螢幕的變化停下來，再放回記住的位置。
+#[cfg(windows)]
+fn widget_event(app: &AppHandle, event: crate::desktop_layer::Event) {
+    use crate::desktop_layer::Event;
+    // 之後又有新的事件時，還在等的還原就不做了
+    let gen = WIDGET_GEN.fetch_add(1, Ordering::SeqCst) + 1;
+    let app = app.clone();
+    // 這裡在視窗的訊息處理裡，不能直接操作視窗，所以排到外面做
+    tauri::async_runtime::spawn(async move {
+        let Some(w) = app.get_webview_window("widget") else { return };
+        match event {
+            Event::Dragged => {
+                let (Ok(p), Ok(s)) = (w.outer_position(), w.inner_size()) else { return };
+                let sh = shared(&app);
+                let mut c = sh.config.lock().unwrap();
+                c.widget_bounds = Some([p.x, p.y, s.width as i32, s.height as i32]);
+                c.save();
+            }
+            Event::DisplayChanged => {
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                if WIDGET_GEN.load(Ordering::SeqCst) == gen {
+                    let bounds = shared(&app).config().widget_bounds;
+                    restore_bounds(&w, bounds);
+                }
+            }
+        }
     });
 }
 
@@ -391,4 +442,21 @@ pub fn open_main(app: AppHandle, view: Option<String>) {
 #[tauri::command]
 pub fn quit_app(app: AppHandle) {
     quit(&app);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::on_screen;
+
+    #[test]
+    fn bounds_on_a_missing_monitor_are_off_screen() {
+        let main = [0, 0, 2560, 1440];
+        let right = [2560, 0, 1920, 1080];
+        let widget = [4000, 100, 425, 600];
+        assert!(on_screen(widget, &[main, right]));
+        assert!(!on_screen(widget, &[main]));
+        assert!(on_screen([2500, 100, 425, 600], &[main]));
+        assert!(!on_screen([2560, 0, 425, 600], &[main]));
+        assert!(!on_screen(widget, &[]));
+    }
 }

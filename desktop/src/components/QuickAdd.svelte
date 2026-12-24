@@ -3,6 +3,7 @@
   import { relativeDue } from "@deskdo/core/dates";
   import { parseSteps } from "@deskdo/core/quickadd";
   import { store } from "@deskdo/core/store.svelte";
+  import { acceptSuggestion, suggest } from "@deskdo/core/suggest";
   import Icon from "./Icon.svelte";
 
   interface Props {
@@ -22,11 +23,19 @@
   const tags = $derived(parsed?.tags ?? (text.trim() && defaultTag ? [defaultTag] : []));
   const due = $derived(parsed?.due ?? (text.trim() ? defaultDue : null));
 
+  /** 正在輸入 #標籤 或 @期限 時的建議；按 Tab 用第一個 */
+  const suggestions = $derived(suggest(text, store.orderedTags));
+
+  function accept(value: string) {
+    text = acceptSuggestion(text, value);
+    input?.focus();
+  }
+
   export function focus() {
     input?.focus();
   }
 
-  function submit() {
+  async function submit() {
     if (!steps) return;
     // 雲端還不支援時保留輸入內容，提示先更新
     if (steps.some((s) => s.priority === "low") && !store.canUseLow()) return;
@@ -39,9 +48,10 @@
       ...(!s.tags && defaultTag ? { tags: [defaultTag] } : {}),
       ...(!s.due && defaultDue ? { due: defaultDue } : {}),
     }));
-    if (filled.length > 1) store.addSteps(filled);
-    else store.add(filled[0]);
+    const sent = text;
     text = "";
+    // 沒有存成功（例如離線）就把字放回來，除非已經開始打下一筆
+    if (!(await store.addSteps(filled)) && !text) text = sent;
   }
 
   function onKey(e: KeyboardEvent) {
@@ -49,6 +59,10 @@
     if (e.isComposing) return;
     if (e.key === "Enter") submit();
     if (e.key === "Escape") text = "";
+    if (e.key === "Tab" && !e.shiftKey && suggestions.length) {
+      e.preventDefault();
+      accept(suggestions[0]);
+    }
   }
 </script>
 
@@ -57,10 +71,18 @@
     <span class="plus"><Icon name="plus" size={16} stroke={1.8} /></span>
     <input bind:this={input} bind:value={text} onkeydown={onKey} placeholder={t("新增待辦，按 Enter 送出", "Add a to-do, press Enter")} aria-label={t("新增待辦", "Add a to-do")} enterkeyhint="send" />
   </label>
+  {#if suggestions.length}
+    <div class="meta suggest" role="group" aria-label={t("建議", "Suggestions")}>
+      {#each suggestions as s, i (s)}
+        <!-- 按下去時不要讓輸入框失去焦點 -->
+        <button class="chip" onpointerdown={(e) => e.preventDefault()} onclick={() => accept(s)} title={i ? undefined : t("按 Tab 使用", "Press Tab to use")}><span class="clip">{s}</span>{#if !i}<kbd>Tab</kbd>{/if}</button>
+      {/each}
+    </div>
+  {:else}
   <div class="meta">
     <span class="hint" title={t("例如：交報告 #電路學 @週五 !", "e.g. Report #physics @fri !")}>
       <span><b>#</b>{t("標籤", "tag")}</span>
-      <span title={t("@今天 @明天 @週五 @下週三 @10/15，加上 15:00 指定時間", "@today @tomorrow @fri @nextwed @10/15, add 15:00 for a time")}><b>@</b>{t("期限", "due")}</span>
+      <span title={t("@今天 @週五 @下週三 @10/15 @3天後 @月底，加上 15:00 或 下午3點 指定時間", "@today @fri @nextwed @10/15 @3days @eom, add 15:00 or 3pm for a time")}><b>@</b>{t("期限", "due")}</span>
       <span><b>!</b>{t("高優先", "high")}</span>
       <span><b>~</b>{t("低優先", "low")}</span>
       <span title={t("例如：做預報 > 印預報", "e.g. Write report > Print report")}><b>&gt;</b>{t("下一步", "next step")}</span>
@@ -71,6 +93,7 @@
     {#if parsed?.priority === "low"}<span class="chip low">{t("低優先", "Low priority")}</span>{/if}
     {#if steps && steps.length > 1}<span class="chip"><span class="clip">{t(`${steps.length} 個步驟：`, `${steps.length} steps: `)}{steps.map((s) => s.title).join(" → ")}</span></span>{/if}
   </div>
+  {/if}
 </div>
 
 <style>
@@ -125,6 +148,25 @@
     align-items: center;
     max-width: 100%;
     animation: chip-in 0.18s ease;
+  }
+  /* 建議固定一排，放不下的裁掉，打字時下面的清單才不會跳 */
+  .meta.suggest {
+    flex-wrap: wrap;
+    height: 30px;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .suggest .chip {
+    animation: none;
+  }
+  .suggest .chip:hover {
+    background: var(--accent);
+    color: var(--bg);
+  }
+  kbd {
+    font: inherit;
+    font-size: 10px;
+    opacity: 0.7;
   }
   .chip.warn {
     background: var(--warn-soft);
