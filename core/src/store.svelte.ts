@@ -1,6 +1,6 @@
 import { invoke, listen } from "./backend";
 import { isOverdue, localDate, localTime, localToday } from "./dates";
-import { collator, t } from "./i18n.svelte";
+import { collator, plural, t } from "./i18n.svelte";
 import { toast } from "./toast.svelte";
 import type { Folder, NewTodo, Prefs, Snapshot, Todo, TodoPatch, UpdateInfo } from "./types";
 
@@ -118,14 +118,22 @@ class Store {
     return this.supportsSteps;
   }
 
-  /** 依序新增好幾個步驟，每一步接在前一步後面 */
-  async addSteps(steps: NewTodo[]) {
+  /**
+   * 依序新增好幾個步驟，每一步接在前一步後面（只有一個就是一般的新增）。
+   * 回傳新增了幾個：中間失敗時後面的就不送了；一個都沒有時，畫面要把使用者打的字放回去
+   */
+  async addSteps(steps: NewTodo[]): Promise<number> {
     let prev: string | undefined;
-    for (const step of steps) {
+    for (const [i, step] of steps.entries()) {
       const created = await this.add(prev ? { ...step, afterId: prev } : step);
-      if (!created?.id) return; // 失敗時已經顯示錯誤，後面的就不送了
+      if (!created?.id) {
+        // 第一個就失敗時，add 已經顯示原因了
+        if (i) toast.error(t(`只新增了前 ${i} 個步驟，「${step.title}」之後的沒有儲存`, `Only the first ${plural(i, "step")} were saved; "${step.title}" and later weren't`));
+        return i;
+      }
       prev = created.id;
     }
+    return steps.length;
   }
 
   /** 一串步驟中目前可以做的那一步（還沒輪到的步驟往前找） */

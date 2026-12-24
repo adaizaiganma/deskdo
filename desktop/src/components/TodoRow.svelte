@@ -205,15 +205,21 @@
   }
 
   /** 新增下一步；可以用快速新增的語法（@期限、#標籤、!），沒寫標籤就沿用這一筆的 */
-  function addStep() {
+  async function addStep() {
     const step = parseQuickAdd(query, today);
     if (!step) return;
     if (step.priority === "low" && !store.canUseLow()) return;
     if (step.dueTime && !store.canUseV6("time")) return;
     if ((step.tags?.length ?? 0) > 1 && !store.canUseV6("tags")) return;
-    store.add({ ...(draftTags.length ? { tags: draftTags } : {}), ...step, afterId: todo.id });
+    const sent = query;
     query = "";
     panel = null;
+    const created = await store.add({ ...(draftTags.length ? { tags: draftTags } : {}), ...step, afterId: todo.id });
+    // 沒有存成功就把字放回來，除非已經在做別的
+    if (!created && editing && !panel) {
+      panel = "new";
+      query = sent;
+    }
   }
 
   function link(t: Todo) {

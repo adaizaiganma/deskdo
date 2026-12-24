@@ -26,7 +26,7 @@
     input?.focus();
   }
 
-  function submit() {
+  async function submit() {
     if (!steps) return;
     // 雲端還不支援時保留輸入內容，提示先更新
     if (steps.some((s) => s.priority === "low") && !store.canUseLow()) return;
@@ -39,9 +39,10 @@
       ...(!s.tags && defaultTag ? { tags: [defaultTag] } : {}),
       ...(!s.due && defaultDue ? { due: defaultDue } : {}),
     }));
-    if (filled.length > 1) store.addSteps(filled);
-    else store.add(filled[0]);
+    const sent = text;
     text = "";
+    // 沒有存成功（例如離線）就把字放回來，除非已經開始打下一筆
+    if (!(await store.addSteps(filled)) && !text) text = sent;
   }
 
   function onKey(e: KeyboardEvent) {

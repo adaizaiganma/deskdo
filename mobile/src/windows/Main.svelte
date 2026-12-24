@@ -242,7 +242,7 @@
 
     <Drawer open={drawer} current={page} onclose={() => (drawer = false)} ongo={goPage} />
     {#if ui.adding}
-      <AddSheet defaultTag={ui.adding.tag} defaultDue={ui.adding.due} onclose={() => (ui.adding = null)} />
+      <AddSheet defaultTag={ui.adding.tag} defaultDue={ui.adding.due} initial={ui.adding.text} onclose={() => (ui.adding = null)} />
     {/if}
     {#if ui.detail}
       {#key ui.detail}

@@ -1,9 +1,10 @@
 <script lang="ts">
   import { i18n, t } from "@deskdo/core/i18n.svelte";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { relativeDue } from "@deskdo/core/dates";
   import { parseSteps } from "@deskdo/core/quickadd";
   import { store } from "@deskdo/core/store.svelte";
+  import { ui } from "../lib/ui.svelte";
   import Icon from "./Icon.svelte";
   import Sheet from "./Sheet.svelte";
 
@@ -13,11 +14,13 @@
     defaultTag?: string | null;
     /** 沒有輸入 @期限 時使用（例如日曆上選的那一天） */
     defaultDue?: string | null;
+    /** 一開始就填好的內容（上次沒有存成功的） */
+    initial?: string;
     onclose: () => void;
   }
-  let { defaultTag = null, defaultDue = null, onclose }: Props = $props();
+  let { defaultTag = null, defaultDue = null, initial = "", onclose }: Props = $props();
 
-  let text = $state("");
+  let text = $state(untrack(() => initial));
   let input = $state<HTMLInputElement>();
 
   // 只寫時間沒寫日期時，放在預設的那天（沒有的話是今天）
@@ -66,7 +69,7 @@
     e.preventDefault();
   }
 
-  function submit() {
+  async function submit() {
     if (!steps) return;
     // 雲端還不支援時保留輸入內容，提示先更新
     if (steps.some((s) => s.priority === "low") && !store.canUseLow()) return;
@@ -79,9 +82,10 @@
       ...(!s.tags && defaultTag ? { tags: [defaultTag] } : {}),
       ...(!s.due && defaultDue ? { due: defaultDue } : {}),
     }));
-    if (filled.length > 1) store.addSteps(filled);
-    else store.add(filled[0]);
+    const retry = { tag: defaultTag, due: defaultDue, text };
     onclose();
+    // 沒有存成功（例如離線）就帶著打好的字重新打開，除非已經在新增下一筆
+    if (!(await store.addSteps(filled)) && !ui.adding) ui.add(retry);
   }
 
   function onKey(e: KeyboardEvent) {

@@ -167,15 +167,21 @@
   }
 
   /** 新增下一步；可以用快速新增的語法（@期限、#標籤、!），沒寫標籤就沿用這一筆的 */
-  function addStep() {
+  async function addStep() {
     const step = parseQuickAdd(stepText, today);
     if (!step) return;
     if (step.priority === "low" && !store.canUseLow()) return;
     if (step.dueTime && !store.canUseV6("time")) return;
     if ((step.tags?.length ?? 0) > 1 && !store.canUseV6("tags")) return;
-    store.add({ ...(tags.length ? { tags } : {}), ...step, afterId: id });
+    const sent = stepText;
     stepText = "";
     stepInput = false;
+    const created = await store.add({ ...(tags.length ? { tags } : {}), ...step, afterId: id });
+    // 沒有存成功就把字放回來，除非已經開始打下一個
+    if (!created && !stepText) {
+      stepText = sent;
+      stepInput = true;
+    }
   }
 
   function stepKey(e: KeyboardEvent) {
