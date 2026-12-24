@@ -4,6 +4,8 @@
   import { fly } from "svelte/transition";
   import { addDays, localDate, longDate, monthDay, nextMonday, relativeDue, rowDue } from "@deskdo/core/dates";
   import { Draft } from "@deskdo/core/draft";
+  import { findLinks } from "@deskdo/core/findlinks";
+  import { openLink as openUrl } from "@deskdo/core/open";
   import { parseQuickAdd } from "@deskdo/core/quickadd";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
@@ -22,6 +24,8 @@
   const start = untrack(() => store.find(id));
   let title = $state(start?.title ?? "");
   let note = $state(start?.note ?? "");
+  /** 標題、備註裡的網址，列在備註下面可以點 */
+  const links = $derived(findLinks(`${title}\n${note}`));
   let due = $state<string | null>(start?.due ?? null);
   /** 期限的時間；null 是一整天 */
   let dueTime = $state<string | null>(start?.dueTime ?? null);
@@ -358,6 +362,13 @@
           <span class="sr">{t("備註", "Note")}</span>
           <textarea class="note" placeholder={t("加上備註", "Add a note")} bind:value={note} onblur={commit}></textarea>
         </label>
+        {#if links.length}
+          <div class="links">
+            {#each links as l (l.url)}
+              <button onclick={() => openUrl(l.url)}><Icon name="link" size={18} /><span>{l.label}</span></button>
+            {/each}
+          </div>
+        {/if}
       </div>
 
       <p class="meta">{source}{created ? ` · ${t(`${monthDay(created, today)} 建立`, `Created ${monthDay(created, today)}`)}` : ""}{todo.done && todo.doneAt ? ` · ${t(`${monthDay(localDate(todo.doneAt) ?? today, today)} 完成`, `Done ${monthDay(localDate(todo.doneAt) ?? today, today)}`)}` : ""}</p>
@@ -663,6 +674,31 @@
   .step-input::placeholder,
   .search::placeholder {
     color: var(--faint);
+  }
+  .links {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 4px 24px 0 52px;
+  }
+  .links button {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    max-width: 100%;
+    min-height: 44px;
+    padding: 6px 8px;
+    border-radius: 12px;
+    font-size: 14px;
+    line-height: 1.4;
+    text-align: left;
+    color: var(--accent);
+  }
+  .links button :global(svg) {
+    flex: none;
+  }
+  .links span {
+    overflow-wrap: anywhere;
   }
   .meta {
     margin: 8px 0 0;

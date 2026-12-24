@@ -4,6 +4,8 @@
   import { fade, slide } from "svelte/transition";
   import { addDays, localDate, monthDay, nextMonday, relativeDue, rowDue } from "@deskdo/core/dates";
   import { Draft } from "@deskdo/core/draft";
+  import { findLinks } from "@deskdo/core/findlinks";
+  import { openLink } from "@deskdo/core/open";
   import { parseQuickAdd } from "@deskdo/core/quickadd";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo, TodoPatch } from "@deskdo/core/types";
@@ -120,6 +122,9 @@
     // 送出失敗、項目被復原時，把打勾狀態還原
     setTimeout(() => (checking = false), 2000);
   }
+
+  /** 標題、備註裡的網址，編輯時列在備註下面可以點 */
+  const links = $derived(editing ? findLinks(`${draftTitle}\n${draftNote}`) : []);
 
   let dateInput = $state<HTMLInputElement>();
   function pickDate() {
@@ -462,6 +467,13 @@
         </div>
       {/if}
       <textarea class="note" placeholder={t("備註…", "Note…")} bind:value={draftNote} onblur={commit} aria-label={t("備註", "Note")}></textarea>
+      {#if links.length}
+        <div class="links">
+          {#each links as l (l.url)}
+            <button onclick={() => openLink(l.url)} title={`${t("在瀏覽器打開", "Open in browser")}\n${l.url}`}><Icon name="open" size={12} stroke={1.5} /><span>{l.label}</span></button>
+          {/each}
+        </div>
+      {/if}
       <div class="foot">
         <span>{source}{created ? ` · ${t(`${monthDay(created, today)} 建立`, `Created ${monthDay(created, today)}`)}` : ""}</span>
         <span class="grow"></span>
@@ -809,6 +821,36 @@
   }
   .note::placeholder {
     color: var(--faint);
+  }
+  .links {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    margin-top: -2px;
+  }
+  .links button {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    max-width: 100%;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    line-height: 1.4;
+    text-align: left;
+    color: var(--accent);
+  }
+  .links button:hover {
+    background: var(--hover);
+    text-decoration: underline;
+  }
+  .links button :global(svg) {
+    flex: none;
+    transform: translateY(1.5px);
+  }
+  .links span {
+    overflow-wrap: anywhere;
   }
   .foot {
     display: flex;
