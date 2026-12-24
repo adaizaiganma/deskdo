@@ -2,6 +2,7 @@
   import { t } from "@deskdo/core/i18n.svelte";
   import { invoke, listen } from "@deskdo/core/backend";
   import { onMount } from "svelte";
+  import { searcher } from "@deskdo/core/search";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import AddSheet from "../components/AddSheet.svelte";
@@ -74,11 +75,7 @@
     if (page?.startsWith("folder:") && !store.folders.some((f) => `folder:${f.name}` === page)) page = null;
   });
 
-  function matches(t: Todo): boolean {
-    const q = query.trim().toLowerCase();
-    if (!q) return false;
-    return [t.title, t.note, ...t.tags].some((s) => s?.toLowerCase().includes(q));
-  }
+  const matches = $derived(searcher(query));
 
   const allChips = $derived([
     { id: "open", label: t("未完成", "Open"), count: store.open.length },

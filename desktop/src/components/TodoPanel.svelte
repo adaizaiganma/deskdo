@@ -18,8 +18,10 @@
     doneKey: string;
     /** 搜尋：只顯示符合的待辦 */
     matches?: (t: Todo) => boolean;
+    /** 正在搜尋的字，沒有就是空字串 */
+    search?: string;
   }
-  let { doneKey, matches = () => true }: Props = $props();
+  let { doneKey, matches = () => true, search = "" }: Props = $props();
 
   /** 選中的資料夾；tag 是選中的標籤（可能在資料夾裡，也可能是未分類的） */
   let folder = $state<string | null>(null);
@@ -49,9 +51,9 @@
   const current = $derived(groups.find((g) => g.name === folder));
 
   const match = (t: Todo) => (filter ? t.tags.includes(filter) : current ? t.tags.some((g) => current.all.has(g)) : true);
-  const todos = $derived((filter || current ? store.allOpen.filter(match) : store.open).filter(matches));
-  // 只看今天完成的（確認剛剛勾了什麼、順手復原），完整紀錄在「全部」
-  const done = $derived(store.doneToday.filter(match).filter(matches));
+  const todos = $derived((filter || current || search ? store.allOpen.filter(match) : store.open).filter(matches));
+  // 只看今天完成的（確認剛剛勾了什麼、順手復原），完整紀錄在「全部」；搜尋時全部都找
+  const done = $derived((search ? store.done : store.doneToday).filter(match).filter(matches));
 
   // 篩選中的資料夾或標籤沒有項目了就往上一層退
   $effect(() => {
@@ -154,10 +156,12 @@
         {todos}
         {done}
         today={store.today}
-        {showDone}
+        showDone={showDone || !!search}
         ontoggledone={toggleDone}
         emptyText={store.prefs && !store.prefs.configured
           ? t("還沒完成設定\n請在主視窗完成設定精靈", "Not set up yet\nFinish the setup wizard in the main window")
+          : search
+            ? t(`找不到「${search}」`, `Nothing matches "${search}"`)
           : filter
             ? t("這個標籤沒有待辦", "No to-dos with this tag")
             : folder

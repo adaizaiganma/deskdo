@@ -22,11 +22,13 @@
   interface Props {
     today: string;
     matches: (t: Todo) => boolean;
+    /** 正在搜尋的字，沒有就是空字串 */
+    search: string;
     /** 頁面最上方的提示（有新版本等） */
     top?: Snippet;
     oncountdowns: () => void;
   }
-  let { today, matches, top, oncountdowns }: Props = $props();
+  let { today, matches, search, top, oncountdowns }: Props = $props();
 
   let panel = $state<ReturnType<typeof TodoPanel>>();
   export function focus() {
@@ -220,7 +222,7 @@
     <header oncontextmenu={openMenu}>
       <h2>{t("待辦事項", "To-dos")}</h2>
     </header>
-    <TodoPanel bind:this={panel} doneKey="home.showDone" {matches} />
+    <TodoPanel bind:this={panel} doneKey="home.showDone" {matches} {search} />
   </section>
 </div>
 </div>
