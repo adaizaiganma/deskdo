@@ -9,7 +9,10 @@
 //!
 //! tao 的 always_on_bottom 會把視窗硬塞到 HWND_BOTTOM，Win+D 時就被桌面蓋住，所以不使用。
 
-use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
+use std::sync::{
+    atomic::{AtomicBool, AtomicIsize, Ordering},
+    OnceLock,
+};
 use windows_sys::Win32::{
     Foundation::{HWND, LPARAM, LRESULT, WPARAM},
     UI::{
@@ -23,6 +26,23 @@ static WIDGET: AtomicIsize = AtomicIsize::new(0);
 static DESKTOP: AtomicIsize = AtomicIsize::new(0);
 /// 只有自己呼叫 SetWindowPos 重新排序時才允許改變 Z-order
 static RESTACKING: AtomicBool = AtomicBool::new(false);
+
+/// 通知外面的事
+#[derive(Clone, Copy)]
+pub enum Event {
+    /// 使用者拖曳移動或調整大小，剛放開
+    Dragged,
+    /// 螢幕接上、拔掉或改了解析度
+    DisplayChanged,
+}
+
+static ON_EVENT: OnceLock<Box<dyn Fn(Event) + Send + Sync>> = OnceLock::new();
+
+fn notify(event: Event) {
+    if let Some(f) = ON_EVENT.get() {
+        f(event);
+    }
+}
 
 const SUBCLASS_ID: usize = 0x7d0;
 /// 每秒檢查一次位置（保險，例如其他程式改了 Z-order）
@@ -114,6 +134,9 @@ unsafe extern "system" fn subclass_proc(
             restack(h);
             return 0;
         }
+        // 程式自己移動視窗、Windows 因為螢幕改變而搬動視窗，都不會有這個訊息
+        WM_EXITSIZEMOVE => notify(Event::Dragged),
+        WM_DISPLAYCHANGE => notify(Event::DisplayChanged),
         WM_NCDESTROY => {
             KillTimer(h, TIMER_CHECK);
             KillTimer(h, TIMER_SETTLE);
@@ -144,8 +167,9 @@ unsafe extern "system" fn on_foreground(
 }
 
 /// 在視窗第一次顯示前呼叫（需要在主執行緒）
-pub fn attach(hwnd: isize) {
+pub fn attach(hwnd: isize, on_event: impl Fn(Event) + Send + Sync + 'static) {
     let h = hwnd as HWND;
+    let _ = ON_EVENT.set(Box::new(on_event));
     WIDGET.store(hwnd, Ordering::Relaxed);
     unsafe {
         SetWindowSubclass(h, Some(subclass_proc), SUBCLASS_ID, 0);
