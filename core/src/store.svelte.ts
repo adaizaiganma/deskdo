@@ -177,6 +177,45 @@ class Store {
     toast.show(msg, { undo: () => this.update(todo.id, { done: false }) });
   }
 
+  /** 把逾期的都改成今天到期；已經過了的時間拿掉（不然還是逾期），還沒到的留著。可以一次全部復原 */
+  async moveToToday(todos: Todo[]) {
+    const now = localTime();
+    const today = this.today;
+    const moves = todos
+      .filter((x) => !x.id.startsWith("tmp-") && isOverdue(x, today, now))
+      .map((x) => {
+        const dueTime = x.dueTime && x.dueTime >= now ? x.dueTime : null;
+        // 沒有動到時間就不送：舊版雲端沒有這個欄位
+        const timed = x.dueTime !== dueTime;
+        return {
+          id: x.id,
+          to: { due: today, ...(timed ? { dueTime } : {}) },
+          back: { due: x.due, ...(timed ? { dueTime: x.dueTime } : {}) },
+          same: () => {
+            const cur = this.find(x.id);
+            return cur?.due === today && cur.dueTime === dueTime;
+          },
+        };
+      });
+    if (!moves.length) return;
+    let error = "";
+    const send = async (list: { id: string; patch: TodoPatch }[]) => {
+      const ok = await Promise.all(list.map(({ id, patch }) => invoke("update_todo", { id, patch }).then(() => true, (e) => ((error = String(e)), false))));
+      const failed = ok.filter((x) => !x).length;
+      if (failed) toast.error(t(`有 ${failed} 項沒有儲存：${error}`, `${plural(failed, "to-do")} couldn't be saved: ${error}`));
+      return ok;
+    };
+    const moving = send(moves.map((m) => ({ id: m.id, patch: m.to })));
+    toast.show(t(`已把 ${moves.length} 項移到今天`, `Moved ${plural(moves.length, "to-do")} to today`), {
+      undo: async () => {
+        // 等前面的送完再改回去，順序才不會反過來；失敗的、之後又被改過的不動
+        const ok = await moving;
+        await send(moves.filter((m, i) => ok[i] && m.same()).map((m) => ({ id: m.id, patch: m.back })));
+      },
+    });
+    await moving;
+  }
+
   reopen(todo: Todo) {
     this.update(todo.id, { done: false });
   }

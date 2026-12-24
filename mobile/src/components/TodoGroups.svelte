@@ -36,6 +36,9 @@
         <h3 class="ghead">
           <span class={g.tone}>{g.label}</span>
           {#if g.sub}<span class="gsub">{g.sub}</span>{/if}
+          {#if g.key === "overdue"}
+            <button class="move" onclick={() => store.moveToToday(g.items)} title={t("把逾期的都改成今天到期", "Make everything overdue due today")}>{t("全部移到今天", "Move all to today")}</button>
+          {/if}
           <span class="gcount">{g.items.length}</span>
         </h3>
       {/if}
@@ -93,6 +96,19 @@
     font-size: 12px;
     font-weight: 400;
     color: var(--sub);
+  }
+  .move {
+    margin-left: auto;
+    /* 點的範圍大一點，但不要撐高標題 */
+    margin-block: -8px;
+    padding: 8px 10px;
+    border-radius: 18px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--accent);
+  }
+  .move + .gcount {
+    margin-left: 0;
   }
   .gcount {
     margin-left: auto;
