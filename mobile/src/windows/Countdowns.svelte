@@ -1,7 +1,7 @@
 <script lang="ts">
   import { i18n, ordinal, plural, t } from "@deskdo/core/i18n.svelte";
   import { countdowns, resolve, type Countdown } from "@deskdo/core/countdowns.svelte";
-  import { addDays, dayDistance, diffDays, fullDate, spanText } from "@deskdo/core/dates";
+  import { addDays, dayDistance, diffDays, fullDate, shiftDays, spanText } from "@deskdo/core/dates";
   import { store } from "@deskdo/core/store.svelte";
   import { toast } from "@deskdo/core/toast.svelte";
   import Fab from "../components/Fab.svelte";
@@ -68,7 +68,7 @@
   let amount = $state(100);
 
   const diff = $derived(from && to ? diffDays(from, to) : null);
-  const added = $derived(base && Number.isFinite(amount) ? addDays(base, sign * Math.trunc(amount)) : null);
+  const added = $derived(base && Number.isFinite(amount) ? shiftDays(base, sign * Math.trunc(amount)) : null);
 
   function weeks(n: number): string {
     const a = Math.abs(n);

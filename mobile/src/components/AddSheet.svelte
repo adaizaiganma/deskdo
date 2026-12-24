@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { i18n, t } from "@deskdo/core/i18n.svelte";
+  import { t } from "@deskdo/core/i18n.svelte";
   import { onMount, untrack } from "svelte";
   import { relativeDue } from "@deskdo/core/dates";
   import { parseSteps } from "@deskdo/core/quickadd";
   import { store } from "@deskdo/core/store.svelte";
+  import { acceptSuggestion, suggest } from "@deskdo/core/suggest";
   import { ui } from "../lib/ui.svelte";
   import Icon from "./Icon.svelte";
   import Sheet from "./Sheet.svelte";
@@ -30,18 +31,7 @@
   const due = $derived(parsed?.due ?? defaultDue);
 
   /** 正在輸入的 #標籤 或 @期限，下面列出可以點的建議 */
-  const partial = $derived(text.match(/(?:^|\s)([#＃@＠])(\S*)$/));
-  const suggestions = $derived.by(() => {
-    if (!partial) return [];
-    const [, sym, q] = partial;
-    if (sym === "#" || sym === "＃")
-      return store.orderedTags
-        .filter((t) => t !== q && t.toLowerCase().startsWith(q.toLowerCase()))
-        .slice(0, 8)
-        .map((t) => `#${t}`);
-    const words = i18n.en ? ["today", "tomorrow", "mon", "fri", "nextmon"] : ["今天", "明天", "後天", "週五", "下週一"];
-    return words.filter((w) => w !== q && w.startsWith(q.toLowerCase())).map((w) => `@${w}`);
-  });
+  const suggestions = $derived(suggest(text, store.orderedTags));
 
   const tokens = [
     { sym: "#", get label() { return t("標籤", "tag"); }, insert: "#" },
@@ -59,8 +49,7 @@
   }
 
   function complete(value: string) {
-    if (!partial) return;
-    text = text.slice(0, text.length - partial[1].length - partial[2].length) + value + " ";
+    text = acceptSuggestion(text, value);
     input?.focus();
   }
 

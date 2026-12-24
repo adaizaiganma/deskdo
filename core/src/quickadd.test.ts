@@ -95,6 +95,58 @@ describe("parseDue", () => {
     expect(parseTime("7:5")).toBeNull();
   });
 
+  test("relative days, weeks and months", () => {
+    expect(parseDue("3天後", TODAY)).toBe("2026-10-13");
+    expect(parseDue("三天后", TODAY)).toBe("2026-10-13");
+    expect(parseDue("兩週後", TODAY)).toBe("2026-10-24");
+    expect(parseDue("2個禮拜後", TODAY)).toBe("2026-10-24");
+    expect(parseDue("1個月後", "2026-01-31")).toBe("2026-02-28");
+    expect(parseDue("+3", TODAY)).toBe("2026-10-13");
+    expect(parseDue("+2w", TODAY)).toBe("2026-10-24");
+    expect(parseDue("3days", TODAY)).toBe("2026-10-13");
+    expect(parseDue("1month", TODAY)).toBe("2026-11-10");
+    expect(parseDue("3m", TODAY)).toBeNull();
+    // 每一種寫法數字再大都不能丟出例外
+    for (const s of ["9999天後", "9999週後", "9999個月後", "+9999", "+9999w", "+9999m"]) expect(() => parseDue(s, TODAY), s).not.toThrow();
+  });
+
+  test("month and day in words, end of month, weekend", () => {
+    expect(parseDue("12月25日", TODAY)).toBe("2026-12-25");
+    expect(parseDue("1月5號", TODAY)).toBe("2027-01-05");
+    expect(parseDue("dec25", TODAY)).toBe("2026-12-25");
+    expect(parseDue("december-25", TODAY)).toBe("2026-12-25");
+    expect(parseDue("decade25", TODAY)).toBeNull();
+    expect(parseDue("25號", TODAY)).toBe("2026-10-25");
+    expect(parseDue("5號", TODAY)).toBe("2026-11-05");
+    expect(parseDue("31日", "2026-02-10")).toBe("2026-03-31");
+    expect(parseDue("月底", TODAY)).toBe("2026-10-31");
+    expect(parseDue("下個月底", TODAY)).toBe("2026-11-30");
+    expect(parseDue("年底", TODAY)).toBe("2026-12-31");
+    expect(parseDue("週末", TODAY)).toBe(TODAY);
+    expect(parseDue("weekend", "2026-10-12")).toBe("2026-10-17");
+  });
+
+  test("2/29 finds the next leap year", () => {
+    expect(parseDue("2/29", TODAY)).toBe("2028-02-29");
+    expect(parseDue("2/30", TODAY)).toBeNull();
+  });
+
+  test("times in words", () => {
+    const times: Record<string, string | null> = {
+      下午3點: "15:00", 晚上八點半: "20:30", 早上9點: "09:00", 上午十一點: "11:00", "下午3:05": "15:05", 下午3點15分: "15:15",
+      中午12點: "12:00", 中午1點: "13:00", 凌晨12點: "00:00", 晚上12點: null, 上午13點: null, 下午25點: null, 晚上零點: null,
+      "3pm": "15:00", "12am": "00:00", "12pm": "12:00", "3:30PM": "15:30", "13pm": null, "0am": null, 三點: null,
+    };
+    for (const [text, time] of Object.entries(times)) expect(parseTime(text), text).toBe(time);
+  });
+
+  test("date and time in one word", () => {
+    expect(parseQuickAdd("開會 @明天下午3點", TODAY)).toEqual({ title: "開會", due: "2026-10-11", dueTime: "15:00" });
+    expect(parseQuickAdd("開會 @週一14:30", TODAY)).toEqual({ title: "開會", due: "2026-10-12", dueTime: "14:30" });
+    expect(parseQuickAdd("開會 @10/1512:00", TODAY)).toEqual({ title: "開會", due: "2026-10-15", dueTime: "12:00" });
+    expect(parseQuickAdd("寄給 @bob3pm", TODAY)).toEqual({ title: "寄給 @bob3pm" });
+  });
+
   test("english", () => {
     expect(parseDue("today", TODAY)).toBe(TODAY);
     expect(parseDue("Tomorrow", TODAY)).toBe("2026-10-11");

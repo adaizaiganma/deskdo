@@ -5,8 +5,10 @@
  *
  * - `#標籤`              設定標籤，可以寫好幾個
  * - `@今天` `@明天` `@後天` `@週五` `@下週三` `@10/15` `@10-15` `@2026-10-15`   設定期限
- *   英文也可以：`@today` `@tomorrow`（`@tmr`）`@fri` `@friday` `@nextfri`
+ *   還有 `@12月25日` `@25號` `@3天後` `@兩週後` `@1個月後` `@+3` `@週末` `@月底` `@年底`
+ *   英文也可以：`@today` `@tomorrow`（`@tmr`）`@fri` `@friday` `@nextfri` `@dec25` `@3days` `@+2w` `@weekend` `@eom`
  * - `15:00` 或 `@15:00`  期限的時間；沒寫日期就是今天，沒寫時間就是一整天
+ *   還有 `下午3點` `晚上8點半` `3pm` `3:30pm`；也可以接在日期後面：`@明天下午3點` `@週五14:30`
  * - `!` 或 `！`          高優先
  * - `~` 或 `～`          低優先
  * 其餘文字為標題。各部分以空白分隔，順序不限。
@@ -15,7 +17,7 @@
  *
  *     做預報 @週三 > 印預報 @週四 #機工實驗
  */
-import { addDays, diffDays, mondayIndex } from "./dates";
+import { addDays, addMonths, clampDay, diffDays, mondayIndex, shiftDays } from "./dates";
 import type { NewTodo } from "./types";
 
 const WEEKDAYS = "一二三四五六日";
@@ -44,6 +46,31 @@ function validDate(y: number, m: number, d: number): string | null {
   return dt.toISOString().slice(0, 10);
 }
 
+const MONTHS_EN = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const DIGITS = "零一二三四五六七八九十";
+
+/** 「3」「三」「兩」「十」→ 數字 */
+function count(s: string): number {
+  if (/^\d+$/.test(s)) return +s;
+  return s === "兩" ? 2 : DIGITS.indexOf(s);
+}
+
+/** 只寫月日：今年的那一天；已經過了超過兩個月，或今年沒有這一天（2/29），就往後找 */
+function monthDayDue(month: number, day: number, today: string): string | null {
+  const year = +today.slice(0, 4);
+  for (let y = year; y <= year + 8; y++) {
+    const d = validDate(y, month, day);
+    if (d && diffDays(d, today) <= 60) return d;
+  }
+  return null;
+}
+
+/** 幾天、幾週、幾個月後；太遠的日期不算 */
+function later(n: number, unit: string, today: string): string | null {
+  if (unit === "d" || unit === "w") return shiftDays(today, unit === "w" ? n * 7 : n);
+  return n <= 1200 ? clampDay(addMonths(today.slice(0, 7), n), +today.slice(8)) : null;
+}
+
 export function parseDue(text: string, today: string): string | null {
   text = text.trim();
   const lower = text.toLowerCase();
@@ -62,21 +89,93 @@ export function parseDue(text: string, today: string): string | null {
   m = text.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
   if (m) return validDate(+m[1], +m[2], +m[3]);
 
-  m = text.match(/^(\d{1,2})[-/.](\d{1,2})$/);
+  m = text.match(/^(\d{1,2})[-/.](\d{1,2})$/) ?? text.match(/^(\d{1,2})月(\d{1,2})[日號号]?$/);
+  if (m) return monthDayDue(+m[1], +m[2], today);
+
+  m = lower.match(/^([a-z]{3,9})[-.]?(\d{1,2})$/);
   if (m) {
-    const year = +today.slice(0, 4);
-    const d = validDate(year, +m[1], +m[2]);
-    if (!d) return null;
-    // 已經過了超過兩個月的日期，視為明年
-    return diffDays(d, today) > 60 ? validDate(year + 1, +m[1], +m[2]) : d;
+    const name = m[1];
+    const i = MONTHS_EN.indexOf(name.slice(0, 3));
+    const full = i >= 0 && new Date(Date.UTC(2000, i, 1)).toLocaleString("en", { month: "long", timeZone: "UTC" }).toLowerCase();
+    if (full && (full.startsWith(name) || name === "sept")) return monthDayDue(i + 1, +m[2], today);
   }
+
+  // 「25號」：這個月的，過了（或這個月沒有這一天）就找下一個有的月份
+  m = text.match(/^(\d{1,2})[日號号]$/);
+  if (m) {
+    for (let i = 0; i < 3; i++) {
+      const [y, mon] = addMonths(today.slice(0, 7), i).split("-").map(Number);
+      const d = validDate(y, mon, +m[1]);
+      if (d && d >= today) return d;
+    }
+    return null;
+  }
+
+  m = text.match(/^(\d{1,4}|[一二兩三四五六七八九十])(天|日|週|周|個?星期|個?禮拜|個?月)[後后]$/);
+  if (m) return later(count(m[1]), /[天日]/.test(m[2]) ? "d" : m[2].endsWith("月") ? "m" : "w", today);
+
+  // 只有一個字母的單位要加上 +，免得 @3m 這種名稱被當成日期
+  m = lower.match(/^\+(\d{1,4})([dwm]?)$/) ?? lower.match(/^\+?(\d{1,4})(day|week|month)s?$/);
+  if (m) return later(+m[1], m[2][0] ?? "d", today);
+
+  const month = today.slice(0, 7);
+  if (/^(月底|月末|eom)$/.test(lower)) return clampDay(month, 31);
+  if (/^下個?月底$/.test(text)) return clampDay(addMonths(month, 1), 31);
+  if (/^(年底|eoy)$/.test(lower)) return `${today.slice(0, 4)}-12-31`;
+  // 週末：今天就是週六、週日的話就是今天
+  if (/^(週末|周末|weekend)$/.test(lower)) return cur >= 5 ? today : onWeekday(5, false);
   return null;
 }
 
-/** 「9:30」「09:30」「＠15：00」→ HH:MM */
+const MORNING = /^(上午|早上|凌晨|am)$/;
+const NOON = "中午";
+
+/** 「9:30」「09:30」「＠15：00」「下午3點半」「3:30pm」→ HH:MM */
 export function parseTime(text: string): string | null {
-  const m = text.trim().match(/^[@＠]?([01]?\d|2[0-3])[:：]([0-5]\d)$/);
-  return m ? `${m[1].padStart(2, "0")}:${m[2]}` : null;
+  const s = text.trim().replace(/^[@＠]/, "").toLowerCase();
+  let m = s.match(/^([01]?\d|2[0-3])[:：]([0-5]\d)$/);
+  if (m) return `${m[1].padStart(2, "0")}:${m[2]}`;
+
+  let period: string;
+  let hour: number;
+  let minute = 0;
+  if ((m = s.match(/^(上午|早上|凌晨|中午|下午|傍晚|晚上)(\d{1,2}|十[一二]?|[一二兩三四五六七八九])(?:[:：]([0-5]\d)|[點点](?:(半)|([0-5]?\d)分?)?)$/))) {
+    period = m[1];
+    hour = m[2].length === 2 && m[2][0] === "十" ? 10 + count(m[2][1]) : count(m[2]);
+    minute = m[4] ? 30 : +(m[3] ?? m[5] ?? 0);
+  } else if ((m = s.match(/^(\d{1,2})(?:[:：]([0-5]\d))?(am|pm)$/))) {
+    period = m[3];
+    hour = +m[1];
+    minute = +(m[2] ?? 0);
+    if (hour < 1 || hour > 12) return null;
+  } else return null;
+
+  if (MORNING.test(period)) {
+    if (hour > 12) return null;
+    hour %= 12;
+  } else if (period === NOON) {
+    if (hour < 3) hour += 12; // 中午 1 點
+    if (hour < 11 || hour > 14) return null;
+  } else {
+    // 晚上 12 點是哪一天的午夜說不清楚，不猜
+    if ((period === "晚上" && hour === 12) || hour < 1) return null;
+    if (hour < 12) hour += 12;
+  }
+  if (hour > 23) return null;
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+/** 日期和時間寫在一起：「明天下午3點」「週五14:30」 */
+function parseDueTime(text: string, today: string): { due: string; dueTime?: string } | null {
+  const due = parseDue(text, today);
+  if (due) return { due };
+  // 從後面切，日期會取最長的：「10/1512:00」是 10/15 的 12:00
+  for (let i = text.length - 1; i > 0; i--) {
+    const dueTime = parseTime(text.slice(i));
+    const day = dueTime && parseDue(text.slice(0, i), today);
+    if (day) return { due: day, dueTime };
+  }
+  return null;
 }
 
 /** 有時間沒日期的放在 day（預設是今天） */
@@ -90,7 +189,7 @@ function parseOne(text: string, today: string): NewTodo | null {
   const tags: string[] = [];
   for (const tok of text.split(/\s+/).filter(Boolean)) {
     const head = tok[0];
-    let due: string | null;
+    let due: ReturnType<typeof parseDueTime>;
     let time: string | null;
     if (tok === "!" || tok === "！") {
       fields.priority = "high";
@@ -100,8 +199,8 @@ function parseOne(text: string, today: string): NewTodo | null {
       if (!tags.includes(tok.slice(1))) tags.push(tok.slice(1));
     } else if ((time = parseTime(tok))) {
       fields.dueTime = time;
-    } else if ((head === "@" || head === "＠") && tok.length > 1 && (due = parseDue(tok.slice(1), today))) {
-      fields.due = due;
+    } else if ((head === "@" || head === "＠") && tok.length > 1 && (due = parseDueTime(tok.slice(1), today))) {
+      Object.assign(fields, due);
     } else {
       titleParts.push(tok);
     }
