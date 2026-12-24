@@ -3,7 +3,8 @@
   import { store } from "@deskdo/core/store.svelte";
 
   /** compact：同步正常時只顯示小圓點（桌面小工具空間有限） */
-  let { compact = false }: { compact?: boolean } = $props();
+  // dot：不管什麼狀態都只顯示圓點（收合的側欄放不下文字），原因在滑鼠提示裡
+  let { compact = false, dot = false }: { compact?: boolean; dot?: boolean } = $props();
 
   const s = $derived(store.snap);
   const label = $derived(
@@ -18,7 +19,7 @@
           : t("同步錯誤", "Sync error"),
   );
   const tip = $derived(s.message ? `${s.message}\n${t("點一下重新同步", "Click to retry")}` : `${label}\n${t("點一下立即同步", "Click to sync now")}`);
-  const hideLabel = $derived(compact && s.status === "ok");
+  const hideLabel = $derived(dot || (compact && s.status === "ok"));
 </script>
 
 <button class="sync {s.status}" class:compact={hideLabel} title={tip} aria-label={label} onclick={() => store.refresh()}>

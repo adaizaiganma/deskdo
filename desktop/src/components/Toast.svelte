@@ -2,14 +2,24 @@
   import { t } from "@deskdo/core/i18n.svelte";
   import { fly } from "svelte/transition";
   import { toast } from "@deskdo/core/toast.svelte";
+
+  /** Ctrl+Z 等於按「復原」；正在打字時留給輸入框自己復原文字 */
+  function onKey(e: KeyboardEvent) {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || !toast.current?.undo) return;
+    if ((e.target as Element | null)?.closest?.("input:not([type=checkbox]), textarea, select, [contenteditable]")) return;
+    e.preventDefault();
+    toast.runUndo();
+  }
 </script>
+
+<svelte:window onkeydown={onKey} />
 
 {#if toast.current}
   {#key toast.current.id}
     <div class="toast" class:error={toast.current.kind === "error"} role="status" transition:fly={{ y: 10, duration: 220 }}>
       <span class="msg" title={toast.current.message}>{toast.current.message}</span>
       {#if toast.current.undo}
-        <button class="undo" onclick={() => toast.runUndo()}>{t("復原", "Undo")}</button>
+        <button class="undo" onclick={() => toast.runUndo()} title="Ctrl+Z">{t("復原", "Undo")}</button>
       {:else}
         <button class="undo" onclick={() => toast.dismiss()} aria-label={t("關閉", "Close")}>✕</button>
       {/if}
@@ -24,8 +34,8 @@
     right: 12px;
     bottom: 12px;
     z-index: 10;
-    height: 42px;
-    padding: 0 6px 0 14px;
+    min-height: 42px;
+    padding: 5px 6px 5px 14px;
     border-radius: 10px;
     background: var(--toast-bg);
     color: var(--toast-text);
@@ -42,11 +52,17 @@
   .msg {
     flex: 1;
     min-width: 0;
+    /* 錯誤訊息可能很長：換行，最多四行 */
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 4;
+    line-clamp: 4;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
+    line-height: 1.45;
   }
   .undo {
+    flex: none;
     height: 32px;
     padding: 0 10px;
     border-radius: 6px;

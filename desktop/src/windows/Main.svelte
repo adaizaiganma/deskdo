@@ -328,7 +328,7 @@
       {#if web}
         <!-- 網頁版和手機版一樣：設定是最下面的一列 -->
         <div class="side-foot rows">
-          <SyncStatus compact={collapsed} />
+          <SyncStatus dot={collapsed} />
           <button class="nav" class:on={view === "settings"} onclick={() => go("settings")} title={collapsed ? t("設定", "Settings") : undefined}>
             <span class="nicon"><Icon name="settings" /></span>
             <span class="nlabel">{t("設定", "Settings")}</span>
@@ -337,7 +337,7 @@
         </div>
       {:else}
         <div class="side-foot">
-          <SyncStatus compact={narrow} />
+          <SyncStatus dot={narrow} />
           <button class="icon-btn" class:on={view === "settings"} onclick={() => go("settings")} aria-label={t("設定", "Settings")} title={t("設定", "Settings")}>
             <Icon name="settings" />
           </button>

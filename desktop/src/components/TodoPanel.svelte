@@ -20,8 +20,10 @@
     matches?: (t: Todo) => boolean;
     /** 正在搜尋的字，沒有就是空字串 */
     search?: string;
+    /** 在清單底部顯示提示訊息；主視窗自己有一個，不然會出現兩個 */
+    toasts?: boolean;
   }
-  let { doneKey, matches = () => true, search = "" }: Props = $props();
+  let { doneKey, matches = () => true, search = "", toasts = false }: Props = $props();
 
   /** 選中的資料夾；tag 是選中的標籤（可能在資料夾裡，也可能是未分類的） */
   let folder = $state<string | null>(null);
@@ -170,7 +172,7 @@
       />
     {/if}
   </div>
-  <Toast />
+  {#if toasts}<Toast />{/if}
 </div>
 
 <footer>
