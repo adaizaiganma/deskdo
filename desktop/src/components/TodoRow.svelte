@@ -3,6 +3,7 @@
   import { untrack } from "svelte";
   import { fade, slide } from "svelte/transition";
   import { addDays, localDate, monthDay, nextMonday, relativeDue, rowDue } from "@deskdo/core/dates";
+  import { Draft } from "@deskdo/core/draft";
   import { parseQuickAdd } from "@deskdo/core/quickadd";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo, TodoPatch } from "@deskdo/core/types";
@@ -71,11 +72,13 @@
   let wasEditing = false;
   /** 草稿是從哪一筆載入的。這一列換成顯示別筆時（例如在步驟之間切換），不能把草稿存到別筆上 */
   let draftId: string | null = null;
+  let draft: Draft | null = null;
   $effect(() => {
     const now = editing;
     untrack(() => {
       if (now && !wasEditing) {
         draftId = todo.id;
+        draft = new Draft(todo);
         draftTitle = todo.title;
         draftNote = todo.note ?? "";
         draftDue = todo.due;
@@ -101,18 +104,8 @@
 
   function commit() {
     if (draftId !== todo.id) return;
-    const p: TodoPatch = {};
-    const title = draftTitle.trim();
-    if (title && title !== todo.title) p.title = title;
-    const note = draftNote.trim() || null;
-    if (note !== (todo.note ?? null)) p.note = note;
-    if (draftDue !== todo.due) p.due = draftDue;
-    // 沒有期限就沒有時間（雲端也會清掉）
-    const time = draftDue ? draftTime : null;
-    if (time !== todo.dueTime) p.dueTime = time;
-    if (draftTags.join("\n") !== todo.tags.join("\n")) p.tags = [...draftTags];
-    if (draftPriority !== todo.priority) p.priority = draftPriority;
-    if (Object.keys(p).length) patch(p);
+    const id = todo.id;
+    draft?.save({ title: draftTitle, note: draftNote, due: draftDue, dueTime: draftTime, tags: draftTags, priority: draftPriority }, (p) => store.update(id, p));
   }
 
   function toggle() {

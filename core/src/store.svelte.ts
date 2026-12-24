@@ -67,12 +67,21 @@ class Store {
     }, 60_000);
   }
 
+  /** 執行指令；失敗時顯示錯誤並回傳 undefined */
   async #call<T>(cmd: string, args?: Record<string, unknown>): Promise<T | undefined> {
+    let result: T | undefined;
+    await this.#ok(async () => (result = await invoke<T>(cmd, args)));
+    return result;
+  }
+
+  /** 有沒有成功；失敗時顯示錯誤。成功時回傳什麼都有可能（網頁版是 undefined），所以不能看回傳值 */
+  async #ok(run: () => Promise<unknown>): Promise<boolean> {
     try {
-      return await invoke<T>(cmd, args);
+      await run();
+      return true;
     } catch (e) {
       toast.error(String(e));
-      return undefined;
+      return false;
     }
   }
 
@@ -145,8 +154,9 @@ class Store {
     return this.#call<Todo>("add_todo", { fields });
   }
 
-  update(id: string, patch: TodoPatch) {
-    return this.#call("update_todo", { id, patch });
+  /** 回傳有沒有成功（失敗時已經顯示錯誤） */
+  update(id: string, patch: TodoPatch): Promise<boolean> {
+    return this.#ok(() => invoke("update_todo", { id, patch }));
   }
 
   /** 完成；畫面底部會出現「復原」 */

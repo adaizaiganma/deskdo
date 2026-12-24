@@ -3,9 +3,10 @@
   import { onDestroy, untrack } from "svelte";
   import { fly } from "svelte/transition";
   import { addDays, localDate, longDate, monthDay, nextMonday, relativeDue, rowDue } from "@deskdo/core/dates";
+  import { Draft } from "@deskdo/core/draft";
   import { parseQuickAdd } from "@deskdo/core/quickadd";
   import { store } from "@deskdo/core/store.svelte";
-  import type { Todo, TodoPatch } from "@deskdo/core/types";
+  import type { Todo } from "@deskdo/core/types";
   import { closeOnBack } from "../lib/back.svelte";
   import { ui } from "../lib/ui.svelte";
   import Icon from "./Icon.svelte";
@@ -26,6 +27,7 @@
   let dueTime = $state<string | null>(start?.dueTime ?? null);
   let tags = $state<string[]>([...(start?.tags ?? [])]);
   let priority = $state<Todo["priority"]>(start?.priority ?? "normal");
+  const draft = start ? new Draft(start) : null;
   /** 刪掉了就不用再存 */
   let removed = false;
 
@@ -41,20 +43,8 @@
   }
 
   function commit() {
-    const t = store.find(id);
-    if (!t || removed) return;
-    const p: TodoPatch = {};
-    const tt = title.trim();
-    if (tt && tt !== t.title) p.title = tt;
-    const n = note.trim() || null;
-    if (n !== (t.note ?? null)) p.note = n;
-    if (due !== t.due) p.due = due;
-    // 沒有期限就沒有時間（雲端也會清掉）
-    const time = due ? dueTime : null;
-    if (time !== t.dueTime) p.dueTime = time;
-    if (tags.join("\n") !== t.tags.join("\n")) p.tags = [...tags];
-    if (priority !== t.priority) p.priority = priority;
-    if (Object.keys(p).length) store.update(id, p);
+    if (!store.find(id) || removed) return;
+    draft?.save({ title, note, due, dueTime, tags, priority }, (p) => store.update(id, p));
   }
   onDestroy(commit);
 
