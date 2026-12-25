@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { nextRepeat, repeatDate, type Repeat } from "./repeat";
+import { isRepeat, nextRepeat, repeatDate, repeatWeekdays, weekRepeat, type Repeat } from "./repeat";
 
 const next = (r: Repeat, on: string, after = on) => {
   const n = nextRepeat(r, on, after);
@@ -40,4 +40,22 @@ test("the 31st stays the 31st after a short month", () => {
   expect(next("monthly", "2026-02-31", "2026-02-28")).toEqual(same("2026-03-31"));
   expect(next("yearly", "2028-02-29")).toEqual(["2029-02-29", "2029-02-28"]);
   expect(next("yearly", "2031-02-29", "2031-02-28")).toEqual(same("2032-02-29"));
+});
+
+test("every few days, several weekdays", () => {
+  expect(next("days:3", "2026-12-30")).toEqual(same("2027-01-02"));
+  // 晚了才完成：還是照原本的間隔
+  expect(next("days:3", "2026-12-01", "2026-12-25")).toEqual(same("2026-12-28"));
+  expect(next("week:135", "2026-12-25")).toEqual(same("2026-12-28"));
+  expect(next("week:135", "2026-12-28")).toEqual(same("2026-12-30"));
+  expect(next("week:7", "2026-12-20", "2026-12-26")).toEqual(same("2026-12-27"));
+  // 之後才有的寫法：不能讓整個畫面壞掉
+  expect(next("moon:1" as Repeat, "2026-12-25")).toEqual(same("2026-12-26"));
+});
+
+test("which values are valid", () => {
+  for (const x of ["daily", "days:2", "days:365", "week:1", "week:1234567"]) expect(isRepeat(x)).toBe(true);
+  for (const x of ["days:1", "days:366", "days:03", "week:", "week:31", "week:11", "week:8", "hourly", "", null]) expect(isRepeat(x)).toBe(false);
+  expect(weekRepeat([4, 0, 0, 2])).toBe("week:135");
+  expect(repeatWeekdays("week:17")).toEqual([0, 6]);
 });

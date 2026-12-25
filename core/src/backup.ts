@@ -1,5 +1,5 @@
 import type { Countdown } from "./countdowns.svelte";
-import { REPEATS } from "./repeat";
+import { isRepeat } from "./repeat";
 import type { Folder, NewTodo, Todo } from "./types";
 
 /** 備份檔：待辦（含已完成的）、標籤資料夾、這台裝置的倒數日 */
@@ -61,7 +61,7 @@ export function parseBackup(raw: string): Backup | null {
           priority: x.priority === "high" || x.priority === "low" ? x.priority : "normal",
           note: text(x.note) || null,
           afterId: typeof x.afterId === "string" ? x.afterId : null,
-          repeat: due && x.repeat && REPEATS.includes(x.repeat) ? x.repeat : null,
+          repeat: due && isRepeat(x.repeat) ? x.repeat : null,
         },
       ];
     }),

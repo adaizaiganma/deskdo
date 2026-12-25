@@ -16,13 +16,14 @@ import {
   updateTodo,
   type Env,
 } from "./todos";
-import { REPEATS } from "../../core/src/repeat";
+import { REPEAT_PATTERN, REPEATS } from "../../core/src/repeat";
 import { getFolders } from "./folders";
 
 // MCP 的 inputSchema 會轉成 JSON Schema，所以這裡只用不含 transform 的基本型別，
 // 實際驗證與正規化交給 todos.ts 的 addSchema / patchSchema。
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const time = z.string().regex(/^\d{2}:\d{2}$/);
+const repeat = z.union([z.enum(REPEATS), z.string().regex(REPEAT_PATTERN)]).nullable();
 
 const instructions = (env: Env) => `Personal to-do list of the user (UI language: Traditional Chinese).
 - Dates are YYYY-MM-DD in the ${env.TIMEZONE || "Asia/Taipei"} timezone; list_todos returns "today" for reference.
@@ -31,7 +32,7 @@ const instructions = (env: Env) => `Personal to-do list of the user (UI language
 - The user may group tags into folders (list_todos returns them as "folders"). Folders are only for display, never set a folder name as a tag.
 - Write titles and notes in Traditional Chinese unless the user says otherwise.
 - To-dos can be chained into steps: "after_id" is the previous step. A step whose previous step is not done yet is hidden from the user's list (list_todos marks it waiting=true) and appears once the previous step is completed. When a task has a clear order (e.g. write the report, then print it), create the first step and add the next ones with after_id. Each step has its own due date and tag.
-- A to-do with a due date can repeat ("repeat": daily, weekdays (Mon-Fri), weekly, biweekly, monthly, yearly), counted from its due date: weekly with a Monday due date means every Monday. Completing it creates the next occurrence automatically, so add a recurring task once and never create future occurrences yourself. Deleting the open occurrence ends the series.
+- A to-do with a due date can repeat ("repeat": daily, weekdays (Mon-Fri), weekly, biweekly, monthly, yearly, or "days:N" = every N days (2-365), or "week:135" = several weekdays, digits in ascending order with 1=Monday to 7=Sunday), counted from its due date: weekly with a Monday due date means every Monday. Completing it creates the next occurrence automatically, so add a recurring task once and never create future occurrences yourself. Deleting the open occurrence ends the series.
 - When creating to-dos from emails, set source="email" and source_ref to the Gmail message ID so that re-running never creates duplicates.`;
 
 function text(data: unknown) {
@@ -114,7 +115,7 @@ function buildServer(env: Env): McpServer {
         due_time: time.nullable().optional().describe("Due time HH:MM (24-hour) on the due date; omit for an all-day to-do"),
         tags: z.array(z.string()).optional().describe("Course names / projects"),
         tag: z.string().nullable().optional().describe("Deprecated: a single tag, same as tags=[tag]"),
-        repeat: z.enum(REPEATS).nullable().optional().describe("Repeat after completion, counted from the due date (due is required). Omit for a one-off to-do"),
+        repeat: repeat.optional().describe("Repeat after completion, counted from the due date (due is required). Omit for a one-off to-do"),
         priority: z.enum(["high", "normal", "low"]).optional().describe("Default: normal"),
         note: z.string().nullable().optional().describe("Details, links, email sender/subject, etc."),
         source: z
@@ -164,7 +165,7 @@ function buildServer(env: Env): McpServer {
         due_time: time.nullable().optional(),
         tags: z.array(z.string()).optional(),
         tag: z.string().nullable().optional().describe("Deprecated: same as tags=[tag]"),
-        repeat: z.enum(REPEATS).nullable().optional(),
+        repeat: repeat.optional(),
         priority: z.enum(["high", "normal", "low"]).optional(),
         note: z.string().nullable().optional(),
         done: z.boolean().optional(),

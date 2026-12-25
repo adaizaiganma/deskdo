@@ -414,6 +414,27 @@ err, r = call("complete_todo", {"id": r["todo"]["id"]})
 check(not err and r["next_occurrence"]["due"] == plus(1) and r["next_occurrence"]["sourceRef"] is None, "MCP complete_todo 回傳下一次")
 clear()
 
+# --- 每幾天、一週好幾天（雲端版本 11） ---
+s, _, t = api("POST", "/api/todos", {"title": "澆花", "due": day, "repeat": "days:3"})
+check(s == 201 and t["repeat"] == "days:3", "新增每 3 天")
+api("PATCH", f"/api/todos/{t['id']}", {"done": True})
+check([x["due"] for x in open_todos()] == [plus(3)], "完成 → 三天後")
+clear()
+wd = datetime.date.fromisoformat(day).isoweekday()
+two = sorted([wd, wd % 7 + 1])
+s, _, t = api("POST", "/api/todos", {"title": "運動", "due": day, "repeat": f"week:{two[0]}{two[1]}"})
+api("PATCH", f"/api/todos/{t['id']}", {"done": True})
+o = open_todos()
+check(s == 201 and [x["due"] for x in o] == [plus(1)], "一週兩天：完成 → 隔天")
+api("PATCH", f"/api/todos/{o[0]['id']}", {"done": True})
+check(plus(1) < open_todos()[0]["due"] <= plus(7), "再完成 → 下週")
+for bad in ["days:1", "days:400", "week:31", "week:"]:
+    check(api("POST", "/api/todos", {"title": "x", "due": day, "repeat": bad})[0] == 400, f"{bad} → 400")
+clear()
+err, r = call("add_todo", {"title": "健身", "due": day, "repeat": "week:135"})
+check(not err and r["todo"]["repeat"] == "week:135", "MCP 也可以用")
+clear()
+
 # --- 標籤改名、合併、拿掉（雲端版本 11） ---
 def tags_of():
     return {x["title"]: x["tags"] for x in api("GET", "/api/todos")[2]["todos"]}

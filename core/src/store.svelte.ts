@@ -3,6 +3,7 @@ import { uncheckAll } from "./checklist";
 import { isOverdue, localDate, localTime, localToday, relativeDue } from "./dates";
 import { collator, plural, t } from "./i18n.svelte";
 import type { DraftFields } from "./draft";
+import { isCustom, type Repeat } from "./repeat";
 import { nextDueText } from "./repeatlabel";
 import { toast } from "./toast.svelte";
 import type { Folder, NewTodo, Prefs, Snapshot, Todo, TodoPatch, UpdateInfo } from "./types";
@@ -128,9 +129,10 @@ class Store {
   }
 
   /** 要設成重複前先問；雲端太舊時提示更新並回傳 false */
-  canUseRepeat(): boolean {
-    if (!this.supportsRepeat) toast.error(t("重複的待辦需要先更新雲端：到「設定 → 雲端」按「更新雲端」", "Repeating to-dos need a cloud update: go to Settings → Cloud and press Update cloud"));
-    return this.supportsRepeat;
+  canUseRepeat(repeat: Repeat): boolean {
+    const ok = isCustom(repeat) ? this.supportsV11 : this.supportsRepeat;
+    if (!ok) toast.error(t("重複的待辦需要先更新雲端：到「設定 → 雲端」按「更新雲端」", "Repeating to-dos need a cloud update: go to Settings → Cloud and press Update cloud"));
+    return ok;
   }
 
   /** 從雲端抓最近完成的 limit 筆，不限 30 天；失敗時已經顯示錯誤，回傳 undefined */

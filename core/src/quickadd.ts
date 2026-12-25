@@ -12,6 +12,7 @@
  *   還有 `下午3點` `晚上8點半` `3pm` `3:30pm`；也可以接在日期後面：`@明天下午3點` `@週五14:30`
  * - `@每天` `@平日` `@每週` `@每週一` `@每兩週` `@每月` `@每月5號` `@每年` `@每年10/5`   重複，後面可以接時間：`@每天9:00`
  *   英文是 `@daily` `@weekdays` `@weekly` `@everymon` `@biweekly` `@monthly` `@yearly`；沒寫從哪天開始就是今天
+ *   一週好幾天、每幾天：`@每週一三五` `@每週二、四` `@每3天` `@隔天`，英文是 `@everymon,wed,fri` `@every3days`
  * - `!` 或 `！`          高優先
  * - `~` 或 `～`          低優先
  * 其餘文字為標題。各部分以空白分隔，順序不限。
@@ -21,7 +22,7 @@
  *     做預報 @週三 > 印預報 @週四 #機工實驗
  */
 import { addDays, addMonths, clampDay, diffDays, localTime, mondayIndex, shiftDays } from "./dates";
-import type { Repeat } from "./repeat";
+import { daysRepeat, MAX_DAYS, weekRepeat, type Repeat } from "./repeat";
 import { firstDay } from "./repeatlabel";
 import type { NewTodo } from "./types";
 
@@ -148,12 +149,22 @@ export function parseRepeat(text: string, today: string): { repeat: Repeat; due?
   const word = { weekly: "weekly", biweekly: "biweekly", monthly: "monthly", yearly: "yearly", annually: "yearly" }[s];
   if (word) return { repeat: word as Repeat };
 
+  // 每 3 天、隔天
+  let m = s.match(/^每(\d{1,3}|[二兩三四五六七八九十])[天日]$/) ?? s.match(/^every(\d{1,3})days?$/);
+  const n = m ? count(m[1]) : /^(?:每?隔[天日]|everyotherday)$/.test(s) ? 2 : 0;
+  if (n) return n <= MAX_DAYS ? { repeat: daysRepeat(n) } : null;
+  // 每週一三五、每週二、四
+  m = s.match(/^每個?(?:週|周|星期|禮拜)([一二三四五六日天](?:[、,，和]?[一二三四五六日天])+)$/);
+  if (m) return { repeat: weekRepeat([...m[1].replace(/[、,，和]/g, "").replace(/天/g, "日")].map((d) => WEEKDAYS.indexOf(d))) };
+  m = s.match(/^every((?:mon|tue|wed|thu|fri|sat|sun)(?:[,/]?(?:mon|tue|wed|thu|fri|sat|sun))+)$/);
+  if (m) return { repeat: weekRepeat(m[1].match(/[a-z]{3}/g)!.map((d) => ["mon", "tue", "wed", "thu", "fri", "sat", "sun"].indexOf(d))) };
+
   const on = (repeat: Repeat, day: string): { repeat: Repeat; due?: string } | null => {
     if (!day) return { repeat };
     const due = parseDue(day, today);
     return due ? { repeat, due } : null;
   };
-  let m = s.match(/^(每兩個?|每2個?|隔|每個?)(?:週|周|星期|禮拜)([一二三四五六日天]?)$/);
+  m = s.match(/^(每兩個?|每2個?|隔|每個?)(?:週|周|星期|禮拜)([一二三四五六日天]?)$/);
   if (m) return on(/^(?:每個?)$/.test(m[1]) ? "weekly" : "biweekly", m[2] && `週${m[2]}`);
   m = s.match(/^every([a-z]+)$/);
   if (m) return WEEKDAY_EN.test(m[1]) && !/^(?:next|this)/.test(m[1]) ? on("weekly", m[1]) : null;

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { uncheckAll } from "../../core/src/checklist";
-import { nextRepeat, repeatDate, REPEATS, type Repeat } from "../../core/src/repeat";
+import { isRepeat, nextRepeat, repeatDate, type Repeat } from "../../core/src/repeat";
 
 export interface Env {
   DB: D1Database;
@@ -81,7 +81,10 @@ export const fields = {
   source: z.enum(["manual", "claude", "email"]),
   sourceRef: z.string().trim().min(1).max(200),
   afterId: z.string().trim().min(1).max(40),
-  repeat: z.enum(REPEATS).nullable(),
+  repeat: z
+    .string()
+    .refine(isRepeat, "不認得的重複方式")
+    .nullable(),
   status: z.enum(["open", "done", "all"]),
 };
 

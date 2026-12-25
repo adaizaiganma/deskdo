@@ -9,7 +9,8 @@
   import { openLink } from "@deskdo/core/open";
   import { parseQuickAdd } from "@deskdo/core/quickadd";
   import type { Repeat } from "@deskdo/core/repeat";
-  import { repeatChoices, repeatHint, repeatLabel } from "@deskdo/core/repeatlabel";
+  import { repeatChoices, repeatHint, repeatLabel, sameKind } from "@deskdo/core/repeatlabel";
+  import RepeatDetail from "@deskdo/core/ui/RepeatDetail.svelte";
   import { focus } from "@deskdo/core/focus.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo, TodoPatch } from "@deskdo/core/types";
@@ -294,7 +295,7 @@
     if (step.priority === "low" && !store.canUseLow()) return;
     if (step.dueTime && !store.canUseV6("time")) return;
     if ((step.tags?.length ?? 0) > 1 && !store.canUseV6("tags")) return;
-    if (step.repeat && !store.canUseRepeat()) return;
+    if (step.repeat && !store.canUseRepeat(step.repeat)) return;
     const sent = query;
     query = "";
     panel = null;
@@ -505,9 +506,11 @@
         </div>
         <div class="field" role="group" aria-label={t("重複", "Repeat")}>
           <span class="ficon"><Icon name="repeat" size={14} stroke={1.5} /></span>
-          {#each repeatChoices() as r (r.value)}
-            <button class="pill" class:on={draftRepeat === r.value} aria-pressed={draftRepeat === r.value} onclick={() => (!r.value || store.canUseRepeat()) && (draftRepeat = r.value)}>{r.label}</button>
+          {#each repeatChoices(draftDue) as r (r.label)}
+            {@const on = sameKind(draftRepeat, r.value)}
+            <button class="pill" class:on aria-pressed={on} onclick={() => !on && (!r.value || store.canUseRepeat(r.value)) && (draftRepeat = r.value)}>{r.label}</button>
           {/each}
+          <RepeatDetail bind:repeat={draftRepeat} />
           {#if draftRepeat}<span class="hint">{repeatHint({ due: draftDue, repeat: draftRepeat }, todo, today)}</span>{/if}
         </div>
       {/if}
