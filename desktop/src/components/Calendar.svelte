@@ -1,7 +1,9 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
+  import { futureByDay } from "@deskdo/core/calendar";
   import { addDays, addMonths, dayDistance, longDate, monthGrid, monthTitle, weekdayHeads } from "@deskdo/core/dates";
   import { onNewDay } from "@deskdo/core/newday.svelte";
+  import { repeatLabel } from "@deskdo/core/repeatlabel";
   import { store } from "@deskdo/core/store.svelte";
   import { tick } from "svelte";
   import type { Todo } from "@deskdo/core/types";
@@ -57,6 +59,10 @@
       );
     return map;
   });
+
+  /** 重複的待辦之後會再出現的日子：只顯示，完成前一次才真的有 */
+  const future = $derived(futureByDay(store.allOpen.filter(matches), days[0], days[days.length - 1], today));
+  const dayFuture = $derived(future.get(selected) ?? []);
 
   const dayTodos = $derived(store.allOpen.filter((t) => t.due === selected && matches(t)));
   const dayDone = $derived(store.done.filter((t) => t.due === selected && matches(t)));
@@ -192,6 +198,8 @@
   <div class="grid" bind:this={grid} onkeydown={gridKey} ontouchstart={touchStart} ontouchend={touchEnd} role="group" aria-label={monthLabel}>
     {#each days as day (day)}
       {@const items = byDay.get(day) ?? []}
+      {@const later = future.get(day) ?? []}
+      {@const rest = items.length + later.length - SHOWN}
       <!-- 鍵盤使用者用格子裡的日期按鈕 -->
       <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
       <div
@@ -217,8 +225,11 @@
               {#if t.dueTime}<span class="at">{t.dueTime}</span>{/if}{t.title}
             </button>
           {/each}
-          {#if items.length > SHOWN}
-            <button class="more" onclick={(e) => (e.stopPropagation(), showAll(day))} title={t("看這天的全部待辦", "See everything on this day")}>{t(`還有 ${items.length - SHOWN} 項`, `${items.length - SHOWN} more`)}</button>
+          {#each later.slice(0, Math.max(0, SHOWN - items.length)) as t (t.id)}
+            <span class="chip future" title={t.title}>{#if t.dueTime}<span class="at">{t.dueTime}</span>{/if}{t.title}</span>
+          {/each}
+          {#if rest > 0}
+            <button class="more" onclick={(e) => (e.stopPropagation(), showAll(day))} title={t("看這天的全部待辦", "See everything on this day")}>{t(`還有 ${rest} 項`, `${rest} more`)}</button>
           {/if}
       </div>
     {/each}
@@ -239,6 +250,16 @@
       ontoggledone={() => (showDone = !showDone)}
       emptyText={searching ? t("這天沒有符合的待辦", "No matching to-dos on this day") : t("這天沒有待辦", "Nothing due this day")}
     />
+    {#if dayFuture.length}
+      <div class="again">
+        <h4>{t("到時候會再出現", "Repeats on this day")}</h4>
+        {#each dayFuture as x (x.id)}
+          <button onclick={() => (select(x.due!), (store.focus = x.id))} title={t("打開現在這一次", "Open the current one")}>
+            <Icon name="repeat" size={13} stroke={1.5} /><span class="clip">{x.title}</span><small>{[x.dueTime, repeatLabel(x.repeat!, x.repeatOn ?? x.due!)].filter(Boolean).join(t("・", " · "))}</small>
+          </button>
+        {/each}
+      </div>
+    {/if}
   {/key}
 </div>
 
@@ -383,6 +404,43 @@
     color: var(--faint);
     text-decoration: line-through;
     cursor: pointer;
+  }
+  .chip.future {
+    border-left-style: dashed;
+    border-left-color: var(--ring);
+    background: none;
+    color: var(--faint);
+    cursor: inherit;
+  }
+  .again {
+    padding: 14px 10px 0;
+  }
+  .again h4 {
+    margin: 0 0 4px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--sub);
+  }
+  .again button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: calc(100% + 20px);
+    margin: 0 -10px;
+    padding: 7px 10px;
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--sub);
+    text-align: left;
+  }
+  .again button:hover {
+    background: var(--hover);
+  }
+  .again small {
+    margin-left: auto;
+    flex: none;
+    font-size: 12px;
+    color: var(--faint);
   }
   .chip.lifted {
     opacity: 0.35;

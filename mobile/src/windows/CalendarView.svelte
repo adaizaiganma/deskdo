@@ -1,7 +1,9 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
+  import { futureByDay } from "@deskdo/core/calendar";
   import { addMonths, dayDistance, longDate, monthGrid, monthTitle, weekdayHeads } from "@deskdo/core/dates";
   import { onNewDay } from "@deskdo/core/newday.svelte";
+  import { repeatLabel } from "@deskdo/core/repeatlabel";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import Fab from "../components/Fab.svelte";
@@ -41,6 +43,10 @@
       );
     return map;
   });
+
+  /** 重複的待辦之後會再出現的日子：只顯示，完成前一次才真的有 */
+  const future = $derived(futureByDay(store.allOpen, days[0], days[days.length - 1], today));
+  const dayFuture = $derived(future.get(selected) ?? []);
 
   /** 有做完的事的日子：沒有未完成的待辦時，用空心的圓點表示 */
   const doneDays = $derived(new Set(store.done.map((t) => t.due)));
@@ -113,7 +119,8 @@
           <span class="num">{Number(day.slice(8))}</span>
           <span class="dots">
             {#each items.slice(0, 3) as t (t.id)}<i class={tone(t)}></i>{/each}
-            {#if !items.length && doneDays.has(day)}<i class="done"></i>{/if}
+            {#if items.length < 3 && future.has(day)}<i class="future"></i>{/if}
+            {#if !items.length && !future.has(day) && doneDays.has(day)}<i class="done"></i>{/if}
           </span>
         </button>
       {/each}
@@ -133,6 +140,14 @@
         ontoggledone={() => (showDone = !showDone)}
         emptyText={t("這天沒有待辦", "Nothing due this day")}
       />
+      {#if dayFuture.length}
+        <h3>{t("到時候會再出現", "Repeats on this day")}</h3>
+        {#each dayFuture as x (x.id)}
+          <button class="again" onclick={() => ui.openTodo(x.id)}>
+            <Icon name="repeat" size={18} /><span class="clip">{x.title}</span><small>{[x.dueTime, repeatLabel(x.repeat!, x.repeatOn ?? x.due!)].filter(Boolean).join(t("・", " · "))}</small>
+          </button>
+        {/each}
+      {/if}
     {/key}
   </div>
 
@@ -225,6 +240,34 @@
   .dots i.low,
   .dots i.waiting {
     background: var(--faint);
+  }
+  .dots i.future {
+    background: var(--faint);
+    opacity: 0.6;
+  }
+  h3 {
+    margin: 0;
+    padding: 16px 20px 2px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--sub);
+  }
+  .again {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 48px;
+    padding: 0 20px;
+    font-size: 15px;
+    text-align: left;
+    color: var(--sub);
+  }
+  .again small {
+    flex: none;
+    margin-left: auto;
+    font-size: 13px;
+    color: var(--faint);
   }
   .dots i.done {
     background: none;
