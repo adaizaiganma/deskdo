@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
   import { relativeDue } from "@deskdo/core/dates";
+  import { pasted, prepare } from "@deskdo/core/pasted.svelte";
   import { parseSteps } from "@deskdo/core/quickadd";
   import { store } from "@deskdo/core/store.svelte";
   import { acceptSuggestion, suggest } from "@deskdo/core/suggest";
@@ -38,18 +39,9 @@
   }
 
   async function submit() {
-    if (!steps) return;
     // 雲端還不支援時保留輸入內容，提示先更新
-    if (steps.some((s) => s.priority === "low") && !store.canUseLow()) return;
-    if (steps.length > 1 && !store.canUseSteps()) return;
-    if (steps.some((s) => s.dueTime) && !store.canUseV6("time")) return;
-    if (steps.some((s) => (s.tags?.length ?? 0) > 1) && !store.canUseV6("tags")) return;
-    // 預設的標籤和期限（目前篩選中的標籤、所在頁面的日期）只補在沒寫的步驟上
-    const filled = steps.map((s) => ({
-      ...s,
-      ...(!s.tags && defaultTag ? { tags: [defaultTag] } : {}),
-      ...(!s.due && defaultDue ? { due: defaultDue } : {}),
-    }));
+    const filled = prepare(text, { tag: defaultTag, due: defaultDue });
+    if (!filled) return;
     const sent = text;
     unsent.text = "";
     // 沒有存成功（例如離線）就把字放回來，除非已經開始打下一筆
@@ -60,7 +52,10 @@
     // 中文輸入法選字時按 Enter 不要送出
     if (e.isComposing) return;
     if (e.key === "Enter") submit();
-    if (e.key === "Escape") unsent.text = "";
+    if (e.key === "Escape") {
+      if (pasted.lines) pasted.clear();
+      else unsent.text = "";
+    }
     if (e.key === "Tab" && !e.shiftKey && suggestions.length) {
       e.preventDefault();
       accept(suggestions[0]);
@@ -71,9 +66,22 @@
 <div class="quick">
   <label class="box">
     <span class="plus"><Icon name="plus" size={16} stroke={1.8} /></span>
-    <input bind:this={input} bind:value={unsent.text} onkeydown={onKey} placeholder={t("新增待辦，按 Enter 送出", "Add a to-do, press Enter")} aria-label={t("新增待辦", "Add a to-do")} enterkeyhint="send" />
+    <input bind:this={input} bind:value={unsent.text} onkeydown={onKey} onpaste={(e) => pasted.catch(e)} placeholder={t("新增待辦，按 Enter 送出", "Add a to-do, press Enter")} aria-label={t("新增待辦", "Add a to-do")} enterkeyhint="send" />
   </label>
-  {#if suggestions.length}
+  {#if pasted.lines}
+    {@const n = pasted.lines.length}
+    <div class="pasted" role="group" aria-label={t("貼上了好幾行", "Pasted several lines")}>
+      <ol>
+        {#each pasted.lines as line, i (i)}<li>{line}</li>{/each}
+      </ol>
+      {#if pasted.cut}<p>{t(`一次最多 ${n} 行，後面 ${pasted.cut} 行沒有收進來`, `Up to ${n} lines at a time; the last ${pasted.cut} were left out`)}</p>{/if}
+      <div class="acts">
+        <button class="chip go" onclick={() => pasted.addAll({ tag: defaultTag, due: defaultDue })} disabled={pasted.busy}>{pasted.busy ? t("新增中…", "Adding…") : t(`一行一筆，新增 ${n} 筆`, `Add ${n} to-dos, one per line`)}</button>
+        <button class="chip" onclick={() => (pasted.join(), input?.focus())} disabled={pasted.busy}>{t("合成一筆", "Join into one")}</button>
+        <button class="chip low" onclick={() => pasted.clear()} disabled={pasted.busy}>{t("取消", "Cancel")}</button>
+      </div>
+    </div>
+  {:else if suggestions.length}
     <div class="meta suggest" role="group" aria-label={t("建議", "Suggestions")}>
       {#each suggestions as s, i (s)}
         <!-- 按下去時不要讓輸入框失去焦點 -->
@@ -150,6 +158,39 @@
     align-items: center;
     max-width: 100%;
     animation: chip-in 0.18s ease;
+  }
+  .pasted {
+    padding: 8px 2px 0;
+    font-size: 12px;
+  }
+  .pasted ol {
+    max-height: 132px;
+    overflow-y: auto;
+    margin: 0 0 8px;
+    padding: 0 8px 0 26px;
+    line-height: 1.7;
+    color: var(--sub);
+    overflow-wrap: anywhere;
+  }
+  .pasted p {
+    margin: 0 0 8px;
+    color: var(--warn);
+  }
+  .acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .acts .chip {
+    height: 26px;
+    animation: none;
+  }
+  .acts .chip.go {
+    background: var(--accent);
+    color: var(--bg);
+  }
+  .acts .chip:disabled {
+    opacity: 0.6;
   }
   /* 建議固定一排，放不下的裁掉，打字時下面的清單才不會跳 */
   .meta.suggest {

@@ -2,6 +2,7 @@
   import { t } from "@deskdo/core/i18n.svelte";
   import { onMount } from "svelte";
   import { relativeDue } from "@deskdo/core/dates";
+  import { pasted, prepare } from "@deskdo/core/pasted.svelte";
   import { parseSteps } from "@deskdo/core/quickadd";
   import { store } from "@deskdo/core/store.svelte";
   import { acceptSuggestion, suggest } from "@deskdo/core/suggest";
@@ -59,18 +60,9 @@
   }
 
   async function submit() {
-    if (!steps) return;
     // 雲端還不支援時保留輸入內容，提示先更新
-    if (steps.some((s) => s.priority === "low") && !store.canUseLow()) return;
-    if (steps.length > 1 && !store.canUseSteps()) return;
-    if (steps.some((s) => s.dueTime) && !store.canUseV6("time")) return;
-    if (steps.some((s) => (s.tags?.length ?? 0) > 1) && !store.canUseV6("tags")) return;
-    // 預設的標籤和期限只補在沒寫的步驟上
-    const filled = steps.map((s) => ({
-      ...s,
-      ...(!s.tags && defaultTag ? { tags: [defaultTag] } : {}),
-      ...(!s.due && defaultDue ? { due: defaultDue } : {}),
-    }));
+    const filled = prepare(text, { tag: defaultTag, due: defaultDue });
+    if (!filled) return;
     const sent = text;
     const retry = { tag: defaultTag, due: defaultDue };
     discard();
@@ -83,6 +75,7 @@
   /** 關掉面板，不留打到一半的字 */
   function discard() {
     unsent.text = "";
+    pasted.clear();
     onclose();
   }
 
@@ -101,12 +94,24 @@
       bind:this={input}
       bind:value={unsent.text}
       onkeydown={onKey}
+      onpaste={(e) => pasted.catch(e)}
       placeholder={t("例如：期中考 #電子學 @10/22 10:10 !", "e.g. Midterm #physics @10/22 10:10 !")}
       enterkeyhint="send"
       autocomplete="off"
     />
   </label>
 
+  {#if pasted.lines}
+    {@const n = pasted.lines.length}
+    <ol class="pasted">
+      {#each pasted.lines as line, i (i)}<li>{line}</li>{/each}
+    </ol>
+    {#if pasted.cut}<p class="cut">{t(`一次最多 ${n} 行，後面 ${pasted.cut} 行沒有收進來`, `Up to ${n} lines at a time; the last ${pasted.cut} were left out`)}</p>{/if}
+    <div class="actions">
+      <button class="text-btn" onclick={() => (pasted.join(), input?.focus())} disabled={pasted.busy}>{t("合成一筆", "Join into one")}</button>
+      <button class="primary" onclick={async () => (await pasted.addAll({ tag: defaultTag, due: defaultDue })) && !unsent.text && onclose()} disabled={pasted.busy}>{pasted.busy ? t("新增中…", "Adding…") : t(`一行一筆，新增 ${n} 筆`, `Add ${n}, one per line`)}</button>
+    </div>
+  {:else}
   <div class="chips" aria-live="polite">
     {#if steps && steps.length > 1}
       <span class="chip strong clip">{t(`${steps.length} 個步驟：`, `${steps.length} steps: `)}{steps.map((s) => s.title).join(" → ")}</span>
@@ -137,6 +142,7 @@
     <button class="text-btn" onclick={discard}>{t("取消", "Cancel")}</button>
     <button class="primary" onclick={submit} disabled={!steps}>{t("新增", "Add")}</button>
   </div>
+  {/if}
 </Sheet>
 
 <style>
@@ -163,6 +169,20 @@
   }
   input::placeholder {
     color: var(--faint);
+  }
+  .pasted {
+    max-height: 34vh;
+    overflow-y: auto;
+    margin: 14px 0 0;
+    padding: 0 8px 0 32px;
+    font-size: 15px;
+    line-height: 1.8;
+    overflow-wrap: anywhere;
+  }
+  .cut {
+    margin: 10px 0 0;
+    font-size: 13px;
+    color: var(--warn);
   }
   .chips {
     display: flex;
