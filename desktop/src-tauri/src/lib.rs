@@ -4,6 +4,7 @@
 mod desktop_layer;
 mod glass;
 mod notify;
+mod savefile;
 mod tray;
 mod updater;
 mod windows;
@@ -38,6 +39,7 @@ pub fn run() {
                 notify::notify_at,
                 notify::notify_cancel,
                 notify::notify_allow,
+                savefile::save_file,
                 updater::get_update,
                 updater::check_update,
                 updater::install_update,

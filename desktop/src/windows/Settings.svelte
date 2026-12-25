@@ -9,6 +9,7 @@
   import { copyText } from "@deskdo/core/clipboard";
   import { countdown, PairingFlow } from "@deskdo/core/pairing.svelte";
   import { qrPath } from "@deskdo/core/qr";
+  import BackupSettings from "@deskdo/core/ui/BackupSettings.svelte";
   import ReminderSettings from "@deskdo/core/ui/ReminderSettings.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import type { Connector, Device, UpdateInfo } from "@deskdo/core/types";
@@ -415,6 +416,13 @@
         </div>
         <button class="ghost" onclick={() => invoke("quit_app")}>{t("結束", "Quit")}</button>
       </div>
+    </section>
+  {/if}
+
+  {#if p?.configured}
+    <section class="card">
+      <h2>{t("備份", "Backup")}</h2>
+      <BackupSettings />
     </section>
   {/if}
 

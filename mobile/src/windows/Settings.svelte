@@ -10,6 +10,7 @@
   import { countdown, PairingFlow } from "@deskdo/core/pairing.svelte";
   import { qrPath } from "@deskdo/core/qr";
   import { store } from "@deskdo/core/store.svelte";
+  import BackupSettings from "@deskdo/core/ui/BackupSettings.svelte";
   import ReminderSettings from "@deskdo/core/ui/ReminderSettings.svelte";
   import type { Connector, Device, UpdateInfo } from "@deskdo/core/types";
 
@@ -302,6 +303,13 @@
     <section class="card">
       <h2>{t("主畫面小工具", "Home screen widget")}</h2>
       <p class="hint">{t("在手機主畫面長按空白處，選「小工具」，找到 Deskdo 拖到主畫面。小工具會列出待辦，點圓圈就能完成。", "Long-press an empty spot on your home screen, choose Widgets, and drag Deskdo onto it. The widget lists your to-dos; tap a circle to complete one.")}</p>
+    </section>
+  {/if}
+
+  {#if p?.configured && web}
+    <section class="card">
+      <h2>{t("備份", "Backup")}</h2>
+      <BackupSettings />
     </section>
   {/if}
 
