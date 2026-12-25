@@ -256,9 +256,9 @@ class Store {
 
   /**
    * 複製成新的一筆（內容是編輯畫面上看到的，包含還沒存的）：備註裡的檢查項目回到沒打勾，前後步驟不跟著複製。
-   * 回傳新的那一筆；沒有成功時已經顯示錯誤
+   * 回傳新的那一筆；沒有成功時已經顯示錯誤。stay：畫面不會跟著切到新的那一筆
    */
-  async duplicate(d: DraftFields): Promise<Todo | undefined> {
+  async duplicate(d: DraftFields, stay = false): Promise<Todo | undefined> {
     const title = d.title.trim();
     if (!title) return;
     const note = uncheckAll(d.note.trim());
@@ -270,7 +270,12 @@ class Store {
       ...(note ? { note } : {}),
       ...(d.due && d.repeat ? { repeat: d.repeat } : {}),
     });
-    if (copy) toast.show(t(`已複製「${title}」，現在編輯的是新的這一筆`, `Copied "${title}". You're editing the new one`));
+    if (copy)
+      toast.show(
+        stay
+          ? t(`已新增「${title}」，在「沒有期限」裡`, `Added "${title}" with no due date`)
+          : t(`已複製「${title}」，現在編輯的是新的這一筆`, `Copied "${title}". You're editing the new one`),
+      );
     return copy;
   }
 
@@ -288,8 +293,13 @@ class Store {
     });
   }
 
+  /** 放回未完成。今天才完成的可以復原；更早的不行，因為再完成一次，完成的日子會變成今天 */
   async reopen(todo: Todo) {
-    if (await this.update(todo.id, { done: false })) toast.show(t(`「${todo.title}」放回未完成了`, `"${todo.title}" is open again`));
+    const undoable = localDate(todo.doneAt) === this.today;
+    if (!(await this.update(todo.id, { done: false }))) return;
+    toast.show(t(`「${todo.title}」放回未完成了`, `"${todo.title}" is open again`), {
+      undo: undoable ? () => void (this.find(todo.id)?.done === false && this.update(todo.id, { done: true })) : undefined,
+    });
   }
 
   /** 刪除；5 秒內可以復原，之後才真的送出 */

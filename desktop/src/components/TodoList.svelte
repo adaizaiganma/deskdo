@@ -135,7 +135,7 @@
 {#snippet doneRows(items: Todo[])}
   {#each items as t (t.id)}
     <div animate:flip={{ duration: 220 }} in:fly={{ y: -8, duration: 260 }} out:slide={{ duration: 220 }}>
-      <TodoRow todo={t} {today} editing={false} onedit={() => {}} />
+      <TodoRow todo={t} {today} editing={editingId === t.id} onedit={setEditing} />
     </div>
   {/each}
 {/snippet}

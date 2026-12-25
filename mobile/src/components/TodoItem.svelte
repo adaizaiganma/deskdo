@@ -1,7 +1,11 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
+  import { slide } from "svelte/transition";
   import { checkProgress } from "@deskdo/core/checklist";
   import { localDate, monthDay, relativeDue, rowDue } from "@deskdo/core/dates";
+  import { draftOf } from "@deskdo/core/draft";
+  import { findLinks } from "@deskdo/core/findlinks";
+  import { openLink } from "@deskdo/core/open";
   import { repeatLabel } from "@deskdo/core/repeatlabel";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
@@ -10,7 +14,7 @@
   import Icon from "./Icon.svelte";
 
   /** 清單上的一筆：左邊勾選，點其他地方打開詳情；往右滑完成、往左滑延後 */
-  /** old：「更早完成的」，沒有同步到這台裝置，不能打開詳情，只能放回未完成 */
+  /** old：「更早完成的」，沒有同步到這台裝置，不能打開詳情，點了只展開備註 */
   let { todo, today, old = false }: { todo: Todo; today: string; old?: boolean } = $props();
 
   /** 勾選後先播完打勾動畫，再真的標記完成 */
@@ -27,7 +31,7 @@
   /** 前一步還沒完成（標籤頁、搜尋時才看得到） */
   const waitingFor = $derived(store.waiting.has(todo.id) ? store.prevOf(todo) : undefined);
   const doneOn = $derived(todo.done && todo.doneAt ? monthDay(localDate(todo.doneAt) ?? today, today) : "");
-  const hasMeta = $derived(high || low || todo.tags.length > 0 || todo.source === "email" || (!!todo.note && !todo.done) || !!doneOn || !!waitingFor || (!!todo.repeat && !todo.done));
+  const hasMeta = $derived(high || low || todo.tags.length > 0 || todo.source === "email" || !!todo.note || !!doneOn || !!waitingFor || (!!todo.repeat && !todo.done));
 
   function toggle() {
     if (sending || checking) return;
@@ -39,6 +43,18 @@
     setTimeout(() => store.complete(todo), 380);
     // 送出失敗、項目被復原時，把打勾狀態還原
     setTimeout(() => (checking = false), 2000);
+  }
+
+  /** 「更早完成的」展開來看備註（不能改） */
+  let reading = $state(false);
+  const links = $derived(reading ? findLinks(`${todo.title}\n${todo.note ?? ""}`) : []);
+  let copying = $state(false);
+  /** 照這一筆再新增一筆；完成的那筆留著 */
+  async function again() {
+    if (copying) return;
+    copying = true;
+    await store.duplicate({ ...draftOf(todo), due: null, dueTime: null, repeat: null }, true);
+    copying = false;
   }
 
   // ---- 左右滑（詳情頁裡也能做一樣的事，不能滑的人不會少功能） ----
@@ -91,7 +107,7 @@
       </svg>
     </span>
   </button>
-  <button class="body" onclick={() => ui.openTodo(todo.id)} disabled={sending || old}>
+  <button class="body" onclick={() => (old ? (reading = !reading) : ui.openTodo(todo.id))} aria-expanded={old ? reading : undefined} disabled={sending}>
     <span class="text">
       <span class="title" class:struck={checked}>{todo.title}</span>
       {#if hasMeta}
@@ -103,7 +119,7 @@
           {#if todo.repeat && todo.due && !todo.done}<span class="mi"><Icon name="repeat" size={13} />{repeatLabel(todo.repeat, todo.repeatOn ?? todo.due)}</span>{/if}
           {#each todo.tags as tag (tag)}<span class="mi clip">#{tag}</span>{/each}
           {#if todo.source === "email"}<span class="mi"><Icon name="mail" size={13} />Gmail</span>{/if}
-          {#if todo.note && !todo.done}<span class="mi"><Icon name="note" size={13} />{progress ? `${progress.done}/${progress.total}` : t("備註", "Note")}</span>{/if}
+          {#if todo.note}<span class="mi"><Icon name="note" size={13} />{progress ? `${progress.done}/${progress.total}` : t("備註", "Note")}</span>{/if}
         </span>
       {/if}
       {#if next}
@@ -118,6 +134,15 @@
     {/if}
   </button>
 </div>
+{#if reading}
+  <div class="reading" transition:slide={{ duration: 150 }}>
+    <p>{todo.note || t("沒有備註", "No note")}</p>
+    {#each links as l (l.url)}
+      <button class="link" onclick={() => openLink(l.url)}><Icon name="link" size={16} /><span>{l.label}</span></button>
+    {/each}
+    <button class="pill" onclick={again} disabled={copying}>{t("再做一次（新增一筆一樣的）", "Do it again (add a new copy)")}</button>
+  </div>
+{/if}
 </div>
 
 <style>
@@ -261,6 +286,31 @@
   .next {
     font-size: 13px;
     color: var(--faint);
+  }
+  .reading {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 0 16px 14px 52px;
+  }
+  .reading p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--sub);
+  }
+  .reading .link {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    font-size: 14px;
+    text-align: left;
+    overflow-wrap: anywhere;
+    color: var(--accent);
   }
   .due {
     flex: none;
