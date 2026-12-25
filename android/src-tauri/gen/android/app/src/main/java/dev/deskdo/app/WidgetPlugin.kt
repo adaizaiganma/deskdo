@@ -28,6 +28,7 @@ class WidgetPlugin(private val activity: Activity) : Plugin(activity) {
         val json = latest.getAndSet(null) ?: return@execute
         WidgetStore.saveFromApp(activity, json)
         DeskdoWidget.refreshAll(activity)
+        DeskdoWidget.scheduleTick(activity)
       }
     }
     invoke.resolve()
