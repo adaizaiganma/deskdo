@@ -4,6 +4,7 @@
   import type { Todo } from "@deskdo/core/types";
   import DoneStats from "../components/DoneStats.svelte";
   import Fab from "../components/Fab.svelte";
+  import OldDone from "../components/OldDone.svelte";
   import TodoGroups from "../components/TodoGroups.svelte";
   import TopBar from "../components/TopBar.svelte";
 
@@ -73,6 +74,7 @@
     {#key listKey}
       <TodoGroups {todos} {done} {today} {showDone} {ontoggledone} {doneLimit} {byDay} {emptyText} />
     {/key}
+    {#if byDay}<OldDone {today} />{/if}
   </div>
   {#if fab}<Fab label={fab.label} aria={t("新增待辦", "Add a to-do")} onclick={fab.onclick} />{/if}
 </div>

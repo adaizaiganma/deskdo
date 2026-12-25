@@ -6,6 +6,7 @@
 
   import DoneStats from "../components/DoneStats.svelte";
   import Icon, { type IconName } from "../components/Icon.svelte";
+  import OldDone from "../components/OldDone.svelte";
   import QuickAdd from "../components/QuickAdd.svelte";
   import Toast from "../components/Toast.svelte";
   import TodoList from "../components/TodoList.svelte";
@@ -190,7 +191,7 @@
     if (allFilter === "done")
       return {
         title: all,
-        sub: where + t(`最近 ${doneDays} 天完成 ${scopeDone.length} 項・更早的紀錄保存在雲端`, `${scopeDone.length} done in the last ${doneDays} days · older ones are kept in the cloud`),
+        sub: where + t(`最近 ${doneDays} 天完成 ${scopeDone.length} 項`, `${scopeDone.length} done in the last ${doneDays} days`),
         todos: [],
         done: scopeDone,
         defaultTag: null,
@@ -457,6 +458,7 @@
                 emptyText={searchText ? t(`找不到「${searchText}」`, `Nothing matches "${searchText}"`) : page.empty}
               />
             {/key}
+            {#if doneOnly}<OldDone {today} filter={(x) => inScope(x) && matches(x)} />{/if}
             {/if}
           </div>
         </div>

@@ -8,7 +8,8 @@
   import Icon from "./Icon.svelte";
 
   /** 清單上的一筆：左邊勾選，點其他地方打開詳情 */
-  let { todo, today }: { todo: Todo; today: string } = $props();
+  /** old：「更早完成的」，沒有同步到這台裝置，不能打開詳情，只能放回未完成 */
+  let { todo, today, old = false }: { todo: Todo; today: string; old?: boolean } = $props();
 
   /** 勾選後先播完打勾動畫，再真的標記完成 */
   let checking = $state(false);
@@ -52,7 +53,7 @@
       </svg>
     </span>
   </button>
-  <button class="body" onclick={() => ui.openTodo(todo.id)} disabled={sending}>
+  <button class="body" onclick={() => ui.openTodo(todo.id)} disabled={sending || old}>
     <span class="text">
       <span class="title" class:struck={checked}>{todo.title}</span>
       {#if hasMeta}

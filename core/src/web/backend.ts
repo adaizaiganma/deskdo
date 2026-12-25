@@ -216,6 +216,8 @@ export class WebBackend implements Backend {
         return this.#add(args.fields ?? {});
       case "update_todo":
         return this.#update(args.id, args.patch ?? {});
+      case "list_done":
+        return this.#listDone(args.limit);
       case "delete_todo":
         return this.#delete(args.id);
       case "undo_delete":
@@ -487,11 +489,13 @@ export class WebBackend implements Backend {
     pairTags(patch);
     if (id.startsWith("tmp-") || !Object.keys(patch).length) return;
     const i = this.#todos.findIndex((t) => t.id === id);
-    if (i < 0) throw t("找不到這筆待辦", "Can't find this to-do");
-    const old = this.#todos[i];
-    const next = { ...old, ...patch } as Todo;
-    if (typeof patch.done === "boolean") next.doneAt = patch.done ? new Date().toISOString() : null;
-    this.#todos[i] = normalized(next);
+    // 不在清單上的（太久以前完成、沒有同步的）直接送出，成功了才放進清單
+    const old = i < 0 ? null : this.#todos[i];
+    if (old) {
+      const next = { ...old, ...patch } as Todo;
+      if (typeof patch.done === "boolean") next.doneAt = patch.done ? new Date().toISOString() : null;
+      this.#todos[i] = normalized(next);
+    }
     this.#begin();
     this.#emitState();
 
@@ -500,9 +504,22 @@ export class WebBackend implements Backend {
     const server: Todo | null = r.data && typeof r.data.id === "string" ? r.data : null;
     this.#finish(
       this.#failure(r),
-      () => server && this.#replace(id, server),
-      () => this.#replace(id, old),
+      () => {
+        if (!server) return;
+        if (old || this.#todos.some((t) => t.id === id)) this.#replace(id, server);
+        else this.#todos.push(server);
+      },
+      () => old && this.#replace(id, old),
     );
+  }
+
+  /** 最近完成的 limit 筆，不限 30 天；只給「更早完成的」看，不放進清單 */
+  async #listDone(limit: number): Promise<Todo[]> {
+    const r = await send("GET", `/api/todos?status=done&limit=${Number(limit)}`);
+    this.#checkAuth(r);
+    if (r.error) throw r.error;
+    if (!Array.isArray(r.data?.todos)) throw t("伺服器回應格式錯誤", "Unexpected server response");
+    return r.data.todos.map(normalized);
   }
 
   /** 整份取代標籤資料夾 */

@@ -17,8 +17,10 @@
     today: string;
     editing: boolean;
     onedit: (id: string | null) => void;
+    /** 「更早完成的」：沒有同步到這台裝置，只能放回未完成 */
+    old?: boolean;
   }
-  let { todo, today, editing, onedit }: Props = $props();
+  let { todo, today, editing, onedit, old = false }: Props = $props();
 
   /** 勾選後先播完打勾動畫，再真的標記完成 */
   let checking = $state(false);
@@ -348,7 +350,7 @@
           {#if due.date}<span class="date">{due.date}</span>{/if}
         </button>
       {/if}
-      {#if todo.done}
+      {#if todo.done && !old}
         <!-- 已完成的不能展開編輯，刪除放在這裡 -->
         <button class="del" onclick={() => store.remove(todo)} aria-label={t(`刪除「${todo.title}」`, `Delete "${todo.title}"`)} title={t("刪除", "Delete")}><Icon name="trash" size={14} stroke={1.5} /></button>
       {/if}

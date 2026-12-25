@@ -120,6 +120,11 @@ class Store {
     return this.supportsV6;
   }
 
+  /** 從雲端抓最近完成的 limit 筆，不限 30 天；失敗時已經顯示錯誤，回傳 undefined */
+  listDone(limit: number) {
+    return this.#call<Todo[]>("list_done", { limit });
+  }
+
   setFolders(folders: Folder[]) {
     return this.#call("set_folders", { folders });
   }

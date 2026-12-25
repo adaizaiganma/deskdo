@@ -215,7 +215,7 @@
           chips={allChips}
           chip={allFilter}
           onchip={(id) => ((allFilter = id as AllFilter), (showDone = false))}
-          sub={allFilter === "done" ? t(`最近 ${doneDays} 天完成 ${store.done.length} 項 · 更早的紀錄保存在雲端`, `${store.done.length} done in the last ${doneDays} days · older ones are kept in the cloud`) : undefined}
+          sub={allFilter === "done" ? t(`最近 ${doneDays} 天完成 ${store.done.length} 項`, `${store.done.length} done in the last ${doneDays} days`) : undefined}
           listKey={allFilter}
           todos={allFilter === "done" ? [] : allFilter === "nodue" ? store.open.filter((t) => !t.due) : store.open}
           done={allFilter === "done" ? store.done : null}

@@ -542,16 +542,22 @@ pub async fn update_todo(app: AppHandle, id: String, patch: Map<String, Value>) 
     let cfg = s.config();
     let old = {
         let mut g = s.inner.lock().unwrap();
-        let t = g.todos.iter_mut().find(|t| t.id == id).ok_or(tr("找不到這筆待辦", "Can't find this to-do"))?;
-        let old = t.clone();
-        let mut v = serde_json::to_value(&*t).map_err(|e| e.to_string())?;
-        for (k, val) in &patch {
-            v[k.as_str()] = val.clone();
-        }
-        if let Some(done) = patch.get("done").and_then(Value::as_bool) {
-            v["doneAt"] = if done { Value::String(now_iso()) } else { Value::Null };
-        }
-        *t = serde_json::from_value::<Todo>(v).map_err(|e| e.to_string())?.normalized();
+        // 不在清單上的（太久以前完成、沒有同步的）直接送出，成功了才放進清單
+        let old = match g.todos.iter_mut().find(|t| t.id == id) {
+            None => None,
+            Some(t) => {
+                let old = t.clone();
+                let mut v = serde_json::to_value(&*t).map_err(|e| e.to_string())?;
+                for (k, val) in &patch {
+                    v[k.as_str()] = val.clone();
+                }
+                if let Some(done) = patch.get("done").and_then(Value::as_bool) {
+                    v["doneAt"] = if done { Value::String(now_iso()) } else { Value::Null };
+                }
+                *t = serde_json::from_value::<Todo>(v).map_err(|e| e.to_string())?.normalized();
+                Some(old)
+            }
+        };
         g.begin();
         old
     };
@@ -567,12 +573,35 @@ pub async fn update_todo(app: AppHandle, id: String, patch: Map<String, Value>) 
         &app,
         fail,
         move |g| {
-            if let Some(t) = server {
+            let Some(t) = server else { return };
+            if g.todos.iter().any(|x| x.id == id) {
                 g.replace(&id, Some(t));
+            } else {
+                g.todos.push(t);
             }
         },
-        move |g| g.replace(&id2, Some(old)),
+        move |g| {
+            if let Some(old) = old {
+                g.replace(&id2, Some(old));
+            }
+        },
     )
+}
+
+/// 最近完成的 limit 筆，不限 30 天；只給「更早完成的」看，不放進清單
+#[tauri::command]
+pub async fn list_done(app: AppHandle, limit: u32) -> Result<Vec<Todo>, String> {
+    let s = shared(&app);
+    let path = format!("/api/todos?status=done&limit={limit}");
+    let r = api::send(&s.client, &s.config(), Method::GET, &path, None, None).await;
+    if let Some(e) = r.error {
+        return Err(e);
+    }
+    let todos = r.data.and_then(|mut d| d.get_mut("todos").map(Value::take));
+    let todos: Vec<Todo> = todos
+        .and_then(|v| serde_json::from_value(v).ok())
+        .ok_or(tr("伺服器回應格式錯誤", "Unexpected server response"))?;
+    Ok(todos.into_iter().map(Todo::normalized).collect())
 }
 
 /// 整份取代標籤資料夾
