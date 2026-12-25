@@ -1,7 +1,9 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
-  import type { Snippet } from "svelte";
+  import { untrack, type Snippet } from "svelte";
   import { copyList } from "@deskdo/core/listtext";
+  import { selection } from "@deskdo/core/select.svelte";
+  import SelectBar from "@deskdo/core/ui/SelectBar.svelte";
   import type { Todo } from "@deskdo/core/types";
   import DoneStats from "../components/DoneStats.svelte";
   import Fab from "../components/Fab.svelte";
@@ -9,6 +11,7 @@
   import OldDone from "../components/OldDone.svelte";
   import TodoGroups from "../components/TodoGroups.svelte";
   import TopBar from "../components/TopBar.svelte";
+  import { closeOnBack } from "../lib/back.svelte";
 
   /** 依期限分組的待辦清單頁：「全部」、標籤、資料夾、搜尋結果 */
   interface Props {
@@ -59,6 +62,13 @@
     today,
     fab = null,
   }: Props = $props();
+
+  // 多選：按返回取消；換頁、換篩選時不留著
+  closeOnBack("select", () => selection.on, () => selection.stop());
+  $effect(() => {
+    void listKey;
+    return () => untrack(() => selection.stop());
+  });
 </script>
 
 <div class="page">
@@ -76,14 +86,19 @@
     {#if sub}<p class="sub">{sub}</p>{/if}
     {#if byDay && done}<DoneStats {done} {today} />{/if}
     {#key listKey}
-      <TodoGroups {todos} {done} {today} {showDone} {ontoggledone} {doneLimit} {byDay} {byTag} {emptyText} />
+      <TodoGroups {todos} {done} {today} {showDone} {ontoggledone} {doneLimit} {byDay} {byTag} {emptyText} selectable />
     {/key}
+    {#if todos.length && !selection.on}
+      <button class="copy" onclick={() => selection.start()}><Icon name="check" size={16} />{t("選取好幾項（也可以長按）", "Select several (or long-press)")}</button>
+    {/if}
     {#if (byDay ? done : todos)?.length}
       <button class="copy" onclick={() => copyList((byDay ? done : todos) ?? [], today)}><Icon name="copy" size={16} />{t("複製這份清單", "Copy this list")}</button>
     {/if}
     {#if byDay}<OldDone {today} />{/if}
   </div>
-  {#if fab}<Fab label={fab.label} aria={t("新增待辦", "Add a to-do")} onclick={fab.onclick} />{/if}
+  {#if selection.on}
+    <div class="select-bar"><SelectBar list={todos} touch /></div>
+  {:else if fab}<Fab label={fab.label} aria={t("新增待辦", "Add a to-do")} onclick={fab.onclick} />{/if}
 </div>
 
 <style>
@@ -93,6 +108,10 @@
     position: relative;
     display: flex;
     flex-direction: column;
+  }
+  .select-bar {
+    flex: none;
+    z-index: 2;
   }
   .copy {
     display: flex;

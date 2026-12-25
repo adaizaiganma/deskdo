@@ -7,6 +7,7 @@
   import { findLinks } from "@deskdo/core/findlinks";
   import { openLink } from "@deskdo/core/open";
   import { repeatLabel } from "@deskdo/core/repeatlabel";
+  import { selection } from "@deskdo/core/select.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import { swipeAction, swipeAxis, swipeOffset } from "../lib/swipe";
@@ -15,7 +16,8 @@
 
   /** 清單上的一筆：左邊勾選，點其他地方打開詳情；往右滑完成、往左滑延後 */
   /** old：「更早完成的」，沒有同步到這台裝置，不能打開詳情，點了只展開備註 */
-  let { todo, today, old = false }: { todo: Todo; today: string; old?: boolean } = $props();
+  /** selectable：可以多選（長按開始） */
+  let { todo, today, old = false, selectable = false }: { todo: Todo; today: string; old?: boolean; selectable?: boolean } = $props();
 
   /** 勾選後先播完打勾動畫，再真的標記完成 */
   let checking = $state(false);
@@ -61,8 +63,36 @@
     copying = false;
   }
 
+  // ---- 多選：長按開始，之後點整列都是選取 ----
+  const picking = $derived(selectable && selection.on);
+  const picked = $derived(picking && selection.has(todo.id));
+  let hold: ReturnType<typeof setTimeout> | undefined;
+  /** 長按放開時會再觸發一次 click，不要當成點擊 */
+  let held = false;
+
+  function holdStart(e: TouchEvent) {
+    held = false;
+    clearTimeout(hold);
+    if (!selectable || picking || sending || e.touches.length !== 1) return;
+    hold = setTimeout(() => {
+      held = true;
+      navigator.vibrate?.(15);
+      selection.start(todo.id);
+    }, 450);
+  }
+  const holdStop = () => clearTimeout(hold);
+  $effect(() => holdStop);
+
+  function pickClick(e: MouseEvent) {
+    if (!held && !picking) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!held) selection.toggle(todo.id);
+    held = false;
+  }
+
   // ---- 左右滑（詳情頁裡也能做一樣的事，不能滑的人不會少功能） ----
-  const swipable = $derived(!todo.done && !sending && !old);
+  const swipable = $derived(!todo.done && !sending && !old && !picking);
   let start: { x: number; y: number } | null = null;
   let axis: "x" | "y" | null = null;
   let offset = $state(0);
@@ -70,10 +100,13 @@
   const action = $derived(swipeAction(offset));
 
   function touchStart(e: TouchEvent) {
+    holdStart(e);
     start = swipable && !checking && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
     axis = null;
   }
   function touchMove(e: TouchEvent) {
+    // 手指會有一點抖動
+    if (hold && start && Math.hypot(e.touches[0].clientX - start.x, e.touches[0].clientY - start.y) > 8) holdStop();
     if (!start) return;
     const dx = e.touches[0].clientX - start.x;
     axis ??= swipeAxis(dx, e.touches[0].clientY - start.y);
@@ -82,6 +115,7 @@
     offset = swipeOffset(dx);
   }
   function touchEnd(e: TouchEvent) {
+    holdStop();
     // 系統的返回手勢、第二根手指會變成 touchcancel，不算數
     const act = e.type === "touchend" && dragging ? action : null;
     start = null;
@@ -92,7 +126,7 @@
   }
 </script>
 
-<div class="swipe" role="presentation" ontouchstart={touchStart} ontouchmove={touchMove} ontouchend={touchEnd} ontouchcancel={touchEnd}>
+<div class="swipe" class:picking class:picked role="presentation" onclickcapture={pickClick} oncontextmenu={(e) => selectable && e.preventDefault()} ontouchstart={touchStart} ontouchmove={touchMove} ontouchend={touchEnd} ontouchcancel={touchEnd}>
 {#if offset}
   <div class="under" class:later={offset < 0} class:ready={!!action} aria-hidden="true">
     <Icon name={offset > 0 ? "check" : "clock"} size={20} stroke={1.8} />{offset > 0 ? t("完成", "Done") : todo.due ? t("延後", "Postpone") : t("排期限", "Set date")}
@@ -167,6 +201,29 @@
     position: relative;
     overflow: hidden;
     touch-action: pan-y;
+  }
+  /* 長按是多選，不要跳出選字 */
+  .swipe {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  .picking .ring,
+  .picking .ring.hi {
+    border-radius: 6px;
+    border-color: var(--ring);
+  }
+  .picked {
+    --row-bg: var(--accent-container);
+  }
+  .picked .ring,
+  .picked .ring.hi {
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  .picked .ring .ck {
+    stroke: var(--bg);
+    stroke-dashoffset: 0;
   }
   .under {
     position: absolute;

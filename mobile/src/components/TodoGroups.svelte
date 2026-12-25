@@ -25,8 +25,10 @@
     byDay?: boolean;
     /** 未完成的依標籤分組，不傳就是依期限 */
     byTag?: boolean;
+    /** 可以多選（長按一筆開始）；工具列由外面放 */
+    selectable?: boolean;
   }
-  let { todos, done = null, today, showDone, ontoggledone, doneLimit = 50, emptyText = t("沒有待辦事項", "No to-dos"), flat = false, byDay = false, byTag = false }: Props = $props();
+  let { todos, done = null, today, showDone, ontoggledone, doneLimit = 50, emptyText = t("沒有待辦事項", "No to-dos"), flat = false, byDay = false, byTag = false, selectable = false }: Props = $props();
 
   const groups = $derived(byTag ? groupByTag(todos, store.orderedTags) : groupTodos(todos, today, null, store.now));
   const doneShown = $derived(done ? done.slice(0, doneLimit) : []);
@@ -56,7 +58,7 @@
       {/if}
       {#each g.items as t (t.id)}
         <div animate:flip={{ duration: 220 }} in:fly={{ y: -8, duration: 260 }} out:slide={{ duration: 220 }}>
-          <TodoItem todo={t} {today} />
+          <TodoItem todo={t} {today} {selectable} />
         </div>
       {/each}
     </section>
