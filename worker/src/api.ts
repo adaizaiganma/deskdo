@@ -3,6 +3,7 @@ import { authorize, rotateMcpSecret, storedMcpSecret, tokenCookie, type Caller }
 import { foldersSchema, getFolders, setFolders } from "./folders";
 import { json, notFound } from "./http";
 import { newPairing } from "./pairing";
+import { renameSchema, renameTag } from "./tags";
 import {
   addDays,
   addSchema,
@@ -59,6 +60,7 @@ function methodNotAllowed(allow: string): Response {
  *   DELETE /api/todos/:id
  *   GET    /api/folders            標籤資料夾（GET /api/todos 也會一併回傳）
  *   PUT    /api/folders            整份取代：{ folders: [{ name, tags }] }
+ *   POST   /api/tags/rename        所有待辦、資料夾裡的標籤一起改：{ from, to }，to 是 null 表示拿掉
  *   GET    /api/info               Worker 版本（App 用來判斷雲端要不要更新）
  *   GET    /api/connector          claude.ai 連接器網址
  *   POST   /api/connector/rotate   更換連接器網址（舊的立即失效）
@@ -90,6 +92,13 @@ async function route(req: Request, env: Env, url: URL, caller: Caller): Promise<
       return handleTodos(req, env, url, parts[2]);
     case "folders":
       return handleFolders(req, env, parts[2]);
+    case "tags": {
+      if (parts[2] !== "rename") return notFound();
+      if (req.method !== "POST") return methodNotAllowed("POST");
+      const parsed = renameSchema.safeParse(await readJson(req));
+      if (!parsed.success) return badRequest(parsed.error);
+      return json(await renameTag(env.DB, parsed.data.from, parsed.data.to));
+    }
     case "info":
       if (parts.length > 2) return notFound();
       return req.method === "GET" ? json({ version: WORKER_VERSION }) : methodNotAllowed("GET");

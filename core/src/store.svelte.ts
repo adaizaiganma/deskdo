@@ -58,6 +58,8 @@ class Store {
   supportsRepeat = $derived((this.prefs?.cloudVersion ?? 10) >= 10);
   /** 雲端版本 4 起才能儲存資料夾 */
   supportsFolders = $derived((this.prefs?.cloudVersion ?? 4) >= 4);
+  /** 標籤改名、每隔幾天和一週好幾天的重複、倒數日同步（雲端版本 11） */
+  supportsV11 = $derived((this.prefs?.cloudVersion ?? 11) >= 11);
   cloudOutdated = $derived(
     !!this.prefs?.configured && this.prefs.cloudVersion !== null && this.prefs.cloudVersion < this.prefs.latestCloudVersion,
   );
@@ -138,6 +140,17 @@ class Store {
 
   setFolders(folders: Folder[]) {
     return this.#call("set_folders", { folders });
+  }
+
+  /** 要用標籤改名前先問；雲端太舊時提示更新並回傳 false */
+  canRenameTags(): boolean {
+    if (!this.supportsV11) toast.error(t("改標籤名稱需要先更新雲端：到「設定 → 雲端」按「更新雲端」", "Renaming tags needs a cloud update: go to Settings → Cloud and press Update cloud"));
+    return this.supportsV11;
+  }
+
+  /** 所有待辦（包含已完成的）和資料夾裡的標籤一起改；to 已經有了就是合併，null 是拿掉。回傳有沒有成功 */
+  async renameTag(from: string, to: string | null): Promise<boolean> {
+    return this.canRenameTags() && this.#ok(() => invoke("rename_tag", { from, to }));
   }
 
   /** 要建立步驟前先問；雲端太舊時提示更新並回傳 false */

@@ -57,10 +57,14 @@ export async function getFolders(db: D1Database): Promise<Folder[]> {
 
 /** 儲存並遞增資料版本號，讓各台電腦下一次輪詢時拿到新的資料夾 */
 export async function setFolders(db: D1Database, folders: Folder[]): Promise<void> {
-  await db.batch([
+  await db.batch(saveFolders(db, folders));
+}
+
+export function saveFolders(db: D1Database, folders: Folder[]): D1PreparedStatement[] {
+  return [
     db
       .prepare("INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value")
       .bind(KEY, JSON.stringify(folders)),
     db.prepare(BUMP_VERSION),
-  ]);
+  ];
 }

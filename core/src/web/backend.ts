@@ -6,6 +6,7 @@
 import type { Backend } from "../backend";
 import { localToday } from "../dates";
 import { t } from "../i18n.svelte";
+import { renameIn, renameInFolders } from "../tags";
 import type { Folder, Prefs, Snapshot, SyncStatus, Todo } from "../types";
 
 /** 刪除後可以「復原」的時間；過了才真的送出 DELETE */
@@ -228,6 +229,8 @@ export class WebBackend implements Backend {
         return this.#emitState();
       case "set_folders":
         return this.#setFolders(args.folders ?? []);
+      case "rename_tag":
+        return this.#renameTag(String(args.from ?? ""), args.to == null ? null : String(args.to));
       case "set_language":
         return;
       case "get_connector":
@@ -548,6 +551,32 @@ export class WebBackend implements Backend {
       this.#failure(r),
       () => server && (this.#folders = server),
       () => (this.#folders = old),
+    );
+  }
+
+  /** 所有待辦和資料夾裡的標籤一起改；to 是 null 表示拿掉 */
+  async #renameTag(from: string, to: string | null) {
+    const oldFolders = this.#folders;
+    const before = new Map(this.#todos.filter((t) => t.tags.includes(from)).map((t) => [t.id, t]));
+    this.#folders = renameInFolders(this.#folders, from, to);
+    // tag 要一起改，不然標籤全拿掉時 normalized 會用舊的補回來
+    this.#todos = this.#todos.map((t) => {
+      if (!before.has(t.id)) return t;
+      const tags = renameIn(t.tags, from, to);
+      return { ...t, tags, tag: tags[0] ?? null };
+    });
+    this.#begin();
+    this.#emitState();
+
+    const r = await send("POST", "/api/tags/rename", { from, to });
+    this.#checkAuth(r);
+    this.#finish(
+      this.#failure(r),
+      () => {},
+      () => {
+        this.#folders = oldFolders;
+        this.#todos = this.#todos.map((t) => before.get(t.id) ?? t);
+      },
     );
   }
 

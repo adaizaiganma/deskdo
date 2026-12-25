@@ -644,6 +644,61 @@ pub async fn set_folders(app: AppHandle, folders: Vec<Folder>) -> Result<(), Str
     )
 }
 
+/// 一筆待辦、一個資料夾的標籤：from 換成 to，位置不變；本來就有 to 就只留一個。和 core/src/tags.ts 一樣
+fn rename_in(tags: &[String], from: &str, to: Option<&str>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::with_capacity(tags.len());
+    for t in tags {
+        let t = if t == from { to } else { Some(t.as_str()) };
+        if let Some(t) = t.filter(|t| !out.iter().any(|x| x == t)) {
+            out.push(t.into());
+        }
+    }
+    out
+}
+
+fn rename_in_folders(folders: &[Folder], from: &str, to: Option<&str>) -> Vec<Folder> {
+    // 合併：另一個標籤已經在某個資料夾裡，就留在原本的地方
+    let to = to.filter(|to| !folders.iter().any(|f| f.tags.iter().any(|t| t == to)));
+    folders
+        .iter()
+        .map(|f| Folder { tags: if f.tags.iter().any(|t| t == from) { rename_in(&f.tags, from, to) } else { f.tags.clone() }, ..f.clone() })
+        .collect()
+}
+
+/// 所有待辦（包含已完成的）和資料夾裡的標籤一起改；to 是 None 表示拿掉
+#[tauri::command]
+pub async fn rename_tag(app: AppHandle, from: String, to: Option<String>) -> Result<(), String> {
+    let s = shared(&app);
+    let cfg = s.config();
+    let (old_folders, old_todos) = {
+        let mut g = s.inner.lock().unwrap();
+        let folders = rename_in_folders(&g.folders, &from, to.as_deref());
+        let old_folders = std::mem::replace(&mut g.folders, folders);
+        let mut old = Vec::new();
+        for t in g.todos.iter_mut().filter(|t| t.tags.contains(&from)) {
+            old.push((t.id.clone(), t.tags.clone()));
+            t.tags = rename_in(&t.tags, &from, to.as_deref());
+            t.tag = t.tags.first().cloned();
+        }
+        g.begin();
+        (old_folders, old)
+    };
+    emit(&app);
+
+    let body = serde_json::json!({ "from": from, "to": to });
+    let r = api::send(&s.client, &cfg, Method::POST, "/api/tags/rename", Some(&body), None).await;
+    let fail = failure(&r).map(|m| (r.offline(), m));
+    finish(&app, fail, |_| {}, move |g| {
+        g.folders = old_folders;
+        for (id, tags) in old_todos {
+            if let Some(t) = g.todos.iter_mut().find(|t| t.id == id) {
+                t.tag = tags.first().cloned();
+                t.tags = tags;
+            }
+        }
+    })
+}
+
 /// 先從畫面上隱藏；DELETE_DELAY 之內呼叫 undo_delete 就不會真的刪除
 #[tauri::command]
 pub async fn delete_todo(app: AppHandle, id: String) -> Result<(), String> {
@@ -718,6 +773,18 @@ mod tests {
 
     fn todo(v: Value) -> Todo {
         serde_json::from_value::<Todo>(v).unwrap().normalized()
+    }
+
+    #[test]
+    fn renaming_a_tag() {
+        let v = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        assert_eq!(rename_in(&v(&["a", "b", "c"]), "b", Some("x")), ["a", "x", "c"]);
+        assert_eq!(rename_in(&v(&["a", "b", "c"]), "a", Some("c")), ["c", "b"]);
+        assert_eq!(rename_in(&v(&["a", "b"]), "a", None), ["b"]);
+        let f = [Folder { name: "課".into(), tags: v(&["a", "b"]) }, Folder { name: "工作".into(), tags: v(&["c"]) }];
+        let tags = |to| rename_in_folders(&f, "a", to).into_iter().map(|f| f.tags).collect::<Vec<_>>();
+        assert_eq!(tags(Some("x")), [v(&["x", "b"]), v(&["c"])]);
+        assert_eq!(tags(Some("c")), [v(&["b"]), v(&["c"])]);
     }
 
     #[test]

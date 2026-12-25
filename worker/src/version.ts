@@ -4,4 +4,4 @@
  * 或改了網頁版（web/，嵌在 Worker 裡）時 +1。
  * （app/src-tauri/build.rs 會從這個檔案讀取數字）
  */
-export const WORKER_VERSION = 10;
+export const WORKER_VERSION = 11;

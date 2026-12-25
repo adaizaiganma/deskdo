@@ -414,4 +414,34 @@ err, r = call("complete_todo", {"id": r["todo"]["id"]})
 check(not err and r["next_occurrence"]["due"] == plus(1) and r["next_occurrence"]["sourceRef"] is None, "MCP complete_todo 回傳下一次")
 clear()
 
+# --- 標籤改名、合併、拿掉（雲端版本 11） ---
+def tags_of():
+    return {x["title"]: x["tags"] for x in api("GET", "/api/todos")[2]["todos"]}
+
+
+api("PUT", "/api/folders", {"folders": [{"name": "課", "tags": ["甲", "乙"]}, {"name": "其他", "tags": ["丙"]}]})
+s, _, a = api("POST", "/api/todos", {"title": "一", "tags": ["x", "甲", "y"]})
+api("POST", "/api/todos", {"title": "二", "tags": ["甲", "丙"]})
+s, _, b = api("POST", "/api/todos", {"title": "三", "tags": ["甲"]})
+api("PATCH", f"/api/todos/{b['id']}", {"done": True})
+api("POST", "/api/todos", {"title": "四", "tags": ["甲甲"]})
+v = api("GET", "/api/todos")[2]["version"]
+s, _, r = api("POST", "/api/tags/rename", {"from": "甲", "to": "#丁"})
+check(s == 200 and r["changed"] == 3 and r["folders"][0]["tags"] == ["丁", "乙"], "標籤改名：資料夾跟著改")
+check(tags_of() == {"一": ["x", "丁", "y"], "二": ["丁", "丙"], "三": ["丁"], "四": ["甲甲"]}, "位置不變、已完成的也改、名字只有一部分一樣的不動")
+l = api("GET", "/api/todos")[2]
+check(l["version"] > v and [x["tag"] for x in l["todos"] if x["title"] == "三"] == ["丁"], "版本號有增加；舊版 App 看的 tag 也改了")
+s, _, r = api("POST", "/api/tags/rename", {"from": "丁", "to": "丙"})
+check(s == 200 and tags_of()["二"] == ["丙"] and [f["tags"] for f in r["folders"]] == [["乙"], ["丙"]], "併進已經有的標籤：不重複，留在原本的資料夾")
+s, _, r = api("POST", "/api/tags/rename", {"from": "丙", "to": None})
+check(s == 200 and tags_of() == {"一": ["x", "y"], "二": [], "三": [], "四": ["甲甲"]}, "從所有待辦拿掉")
+check(all(x["tag"] is None for x in api("GET", "/api/todos")[2]["todos"] if not x["tags"]), "沒有標籤的 tag 是空的")
+v = api("GET", "/api/todos")[2]["version"]
+s, _, r = api("POST", "/api/tags/rename", {"from": "沒有這個", "to": "z"})
+check(s == 200 and r["changed"] == 0 and api("GET", "/api/todos")[2]["version"] == v, "沒有人用的標籤：什麼都不變")
+check(api("POST", "/api/tags/rename", {"from": "x", "to": " # "})[0] == 400, "改成空的 → 400")
+check(api("GET", "/api/tags/rename")[0] == 405 and api("POST", "/api/tags")[0] == 404, "其他用法 → 405、404")
+api("PUT", "/api/folders", {"folders": []})
+clear()
+
 print("\nALL PASSED")
