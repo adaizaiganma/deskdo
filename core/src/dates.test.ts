@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { addMonths, dayDistance, dueChoices, fullDate, groupDone, longDate, monthGrid, monthTitle, nextYearly, postponeChoices, rowDue, spanParts, spanText } from "./dates";
+import { addMonths, dayDistance, dueChoices, fullDate, groupByTag, groupDone, longDate, monthGrid, monthTitle, nextYearly, postponeChoices, rowDue, spanParts, spanText } from "./dates";
 import { i18n } from "./i18n.svelte";
 import { QUOTES, quoteOf } from "./quotes";
 import type { Todo } from "./types";
@@ -128,4 +128,13 @@ test("postponing only offers later days", () => {
   expect(days(wed)).toEqual(["2026-10-15", "2026-10-17", "2026-10-19", "2026-10-21"]);
   expect(days("2026-10-19")).toEqual(["2026-10-21"]);
   expect(days(null)[0]).toBe("2026-10-15");
+});
+
+test("groups by the first tag, in folder order, untagged last", () => {
+  const x = (id: string, tags: string[], due: string | null = null) => ({ id, tags, due, dueTime: null, priority: "normal", createdAt: "" }) as unknown as Todo;
+  const list = [x("1", []), x("2", ["b", "a"]), x("3", ["a"], "2026-12-27"), x("4", ["a"], "2026-12-26"), x("5", ["新"])];
+  const shape = (pinned?: Parameters<typeof groupByTag>[2]) => groupByTag(list, ["a", "b", "空"], pinned).map((g) => [g.label, g.items.map((i) => i.id).join("")]);
+  expect(shape()).toEqual([["#a", "43"], ["#b", "2"], ["沒有標籤", "1"], ["#新", "5"]]);
+  // 編輯中的留在原本那一組
+  expect(shape({ id: "1", key: "tag:b" })[1]).toEqual(["#b", "12"]);
 });

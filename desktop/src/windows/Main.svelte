@@ -107,6 +107,15 @@
     }
   }
 
+  /** 「全部」頁依標籤分組（每台電腦各自記住） */
+  let byTag = $state(readFlag("main.byTag"));
+  function toggleByTag() {
+    byTag = !byTag;
+    try {
+      localStorage.setItem("main.byTag", byTag ? "1" : "0");
+    } catch {}
+  }
+
   function toggleSidebar() {
     if (web) {
       expanded = !expanded;
@@ -441,6 +450,10 @@
                     {f.label}<span>{f.count}</span>
                   </button>
                 {/each}
+                <span class="fill"></span>
+                {#if !doneOnly && store.tags.length}
+                  <button class="tool" aria-pressed={byTag} onclick={toggleByTag} title={t("清單要依期限還是依標籤分組", "Group the list by due date or by tag")}>{byTag ? t("依標籤分組", "By tag") : t("依期限分組", "By due date")}</button>
+                {/if}
                 {#if listed.length}
                   <button class="tool" onclick={() => copyList(listed, today)} title={t("把下面的清單複製成文字，一行一項", "Copy the list below as text, one per line")}>{t("複製清單", "Copy list")}</button>
                 {/if}
@@ -453,7 +466,7 @@
               <QuickAdd bind:this={quickAdd} defaultTag={page.defaultTag} defaultDue={page.defaultDue} />
             {/if}
             {#if doneOnly && !searchText}<DoneStats done={scopeDone} {today} />{/if}
-            {#key `${view}:${allFilter}:${scopeFolder}:${scopeTag}`}
+            {#key `${view}:${allFilter}:${scopeFolder}:${scopeTag}:${byTag}`}
               <TodoList
                 todos={page.todos.filter(matches)}
                 done={page.done ? page.done.filter(matches) : null}
@@ -462,6 +475,7 @@
                 ontoggledone={doneOnly ? undefined : () => (showDone = !showDone)}
                 doneLimit={doneOnly ? 300 : 50}
                 byDay={doneOnly}
+                byTag={byTag && view === "all"}
                 emptyText={searchText ? t(`找不到「${searchText}」`, `Nothing matches "${searchText}"`) : page.empty}
               />
             {/key}
@@ -784,8 +798,10 @@
   }
   /* 靠右的工具 */
   .filters .tool {
-    margin-left: auto;
     background: none;
+  }
+  .filters .fill {
+    flex: 1;
   }
   .filters button:hover {
     color: var(--text);

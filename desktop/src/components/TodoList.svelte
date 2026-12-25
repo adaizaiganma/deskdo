@@ -3,7 +3,7 @@
   import { untrack } from "svelte";
   import { flip } from "svelte/animate";
   import { fly, slide } from "svelte/transition";
-  import { groupDone, groupOf, groupTodos, type GroupKey } from "@deskdo/core/dates";
+  import { groupByTag, groupDone, groupOf, groupTodos, tagGroupOf, type Group } from "@deskdo/core/dates";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import Icon from "./Icon.svelte";
@@ -24,6 +24,8 @@
     flat?: boolean;
     /** 已完成的依完成的日子分組（「已完成」頁） */
     byDay?: boolean;
+    /** 未完成的依標籤分組，不傳就是依期限 */
+    byTag?: boolean;
   }
   let {
     todos,
@@ -35,16 +37,17 @@
     emptyText = t("沒有待辦事項", "No to-dos"),
     flat = false,
     byDay = false,
+    byTag = false,
   }: Props = $props();
 
   let editingId = $state<string | null>(null);
-  let pinned = $state<{ id: string; key: GroupKey } | null>(null);
-  const groups = $derived(groupTodos(todos, today, pinned, store.now));
+  let pinned = $state<{ id: string; key: Group["key"] } | null>(null);
+  const groups = $derived(byTag ? groupByTag(todos, store.orderedTags, pinned) : groupTodos(todos, today, pinned, store.now));
 
   function setEditing(id: string | null) {
     editingId = id;
     const t = id ? todos.find((x) => x.id === id) : undefined;
-    pinned = t ? { id: t.id, key: groupOf(t.due, today, t.dueTime, store.now) } : null;
+    pinned = t ? { id: t.id, key: byTag ? tagGroupOf(t) : groupOf(t.due, today, t.dueTime, store.now) } : null;
   }
 
   // 要展開的那一筆（從主畫面小工具或日曆點進來）：展開並捲到看得到的地方。剛打開 App 時資料可能還沒載入，等找到為止

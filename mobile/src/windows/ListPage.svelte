@@ -32,6 +32,7 @@
     doneLimit?: number;
     /** 已完成的依完成的日子分組 */
     byDay?: boolean;
+    byTag?: boolean;
     emptyText: string;
     today: string;
     fab?: { label?: string; onclick: () => void } | null;
@@ -53,6 +54,7 @@
     ontoggledone,
     doneLimit,
     byDay = false,
+    byTag = false,
     emptyText,
     today,
     fab = null,
@@ -74,7 +76,7 @@
     {#if sub}<p class="sub">{sub}</p>{/if}
     {#if byDay && done}<DoneStats {done} {today} />{/if}
     {#key listKey}
-      <TodoGroups {todos} {done} {today} {showDone} {ontoggledone} {doneLimit} {byDay} {emptyText} />
+      <TodoGroups {todos} {done} {today} {showDone} {ontoggledone} {doneLimit} {byDay} {byTag} {emptyText} />
     {/key}
     {#if (byDay ? done : todos)?.length}
       <button class="copy" onclick={() => copyList((byDay ? done : todos) ?? [], today)}><Icon name="copy" size={16} />{t("複製這份清單", "Copy this list")}</button>

@@ -52,6 +52,22 @@
   closeOnBack("page", () => !!page, () => (page = null));
   closeOnBack("tab", () => tab !== "home", () => (tab = "home"));
 
+  /** 「全部」頁依標籤分組（這台裝置記住） */
+  let byTag = $state(readByTag());
+  function readByTag(): boolean {
+    try {
+      return localStorage.getItem("main.byTag") === "1";
+    } catch {
+      return false;
+    }
+  }
+  function toggleByTag() {
+    byTag = !byTag;
+    try {
+      localStorage.setItem("main.byTag", byTag ? "1" : "0");
+    } catch {}
+  }
+
   function goTab(t: Tab) {
     // 從別頁回到「全部」時從未完成開始看
     if (t !== tab) allFilter = "open";
@@ -216,7 +232,8 @@
           chip={allFilter}
           onchip={(id) => ((allFilter = id as AllFilter), (showDone = false))}
           sub={allFilter === "done" ? t(`最近 ${doneDays} 天完成 ${store.done.length} 項`, `${store.done.length} done in the last ${doneDays} days`) : undefined}
-          listKey={allFilter}
+          listKey={`${allFilter}:${byTag}`}
+          {byTag}
           todos={allFilter === "done" ? [] : allFilter === "nodue" ? store.open.filter((t) => !t.due) : store.open}
           done={allFilter === "done" ? store.done : null}
           doneLimit={allFilter === "done" ? 300 : 50}
@@ -226,6 +243,9 @@
           fab={allFilter === "done" ? null : { label: t("新增待辦", "Add a to-do"), onclick: () => ui.add() }}
         >
           {#snippet actions()}
+            {#if allFilter !== "done" && store.tags.length}
+              <button class="icon-btn" class:tagged={byTag} aria-pressed={byTag} onclick={toggleByTag} aria-label={t("依標籤分組", "Group by tag")}><Icon name="hash" size={24} /></button>
+            {/if}
             <button class="icon-btn" onclick={() => goPage("search")} aria-label={t("搜尋", "Search")}><Icon name="search" size={24} /></button>
           {/snippet}
         </ListPage>
@@ -251,6 +271,9 @@
 </div>
 
 <style>
+  .tagged {
+    color: var(--accent);
+  }
   .app {
     height: 100%;
     display: flex;

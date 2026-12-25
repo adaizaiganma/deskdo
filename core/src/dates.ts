@@ -155,7 +155,8 @@ export function rowDue(due: string, today: string, time: string | null = null, n
 export type GroupKey = "overdue" | "today" | "tomorrow" | "week" | "later" | "none";
 
 export interface Group {
-  key: GroupKey;
+  /** 期限的分組，或 tag:標籤（依標籤分組時；沒有標籤的是 tag:） */
+  key: GroupKey | `tag:${string}`;
   label: string;
   sub: string;
   tone: "warn" | "accent" | "";
@@ -188,7 +189,7 @@ export function compareDue(a: Todo, b: Todo): number {
  * 依期限分組，只回傳有項目的組。
  * pinned：編輯中的項目先固定在原本的組，避免改期限時整列跳走
  */
-export function groupTodos(todos: Todo[], today: string, pinned?: { id: string; key: GroupKey } | null, now = ""): Group[] {
+export function groupTodos(todos: Todo[], today: string, pinned?: { id: string; key: Group["key"] } | null, now = ""): Group[] {
   const tomorrow = addDays(today, 1);
   const defs: Omit<Group, "items">[] = [
     { key: "overdue", label: t("逾期", "Overdue"), sub: "", tone: "warn" },
@@ -198,11 +199,34 @@ export function groupTodos(todos: Todo[], today: string, pinned?: { id: string; 
     { key: "later", label: t("之後", "Later"), sub: "", tone: "" },
     { key: "none", label: t("沒有期限", "No due date"), sub: "", tone: "" },
   ];
-  const buckets = new Map<GroupKey, Todo[]>(defs.map((d) => [d.key, []]));
+  const buckets = new Map<Group["key"], Todo[]>(defs.map((d) => [d.key, []]));
   for (const t of todos) buckets.get(pinned?.id === t.id ? pinned.key : groupOf(t.due, today, t.dueTime, now))!.push(t);
   return defs
     .map((d) => ({ ...d, items: buckets.get(d.key)!.sort(compareDue) }))
     .filter((g) => g.items.length > 0);
+}
+
+/**
+ * 依標籤分組，order 是標籤的順序（照資料夾），沒有標籤的在最後。
+ * 有好幾個標籤的只放在第一個標籤那一組，不會重複出現
+ */
+export function groupByTag(todos: Todo[], order: string[], pinned?: { id: string; key: Group["key"] } | null): Group[] {
+  const groups = new Map<Group["key"], Todo[]>(order.map((tag) => [`tag:${tag}`, []]));
+  groups.set("tag:", []);
+  for (const x of todos) {
+    const key = pinned?.id === x.id ? pinned.key : tagGroupOf(x);
+    // 新標籤還沒進到 order 裡的也要列出來
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(x);
+  }
+  return [...groups].flatMap(([key, items]) => {
+    const tag = key.slice(4);
+    return items.length ? [{ key, label: tag ? `#${tag}` : t("沒有標籤", "No tags"), sub: "", tone: "" as const, items: items.sort(compareDue) }] : [];
+  });
+}
+
+export function tagGroupOf(x: Todo): Group["key"] {
+  return `tag:${x.tags[0] ?? ""}`;
 }
 
 export function localDate(iso: string | null): string | null {

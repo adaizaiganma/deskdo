@@ -2,7 +2,7 @@
   import { t } from "@deskdo/core/i18n.svelte";
   import { flip } from "svelte/animate";
   import { fly, slide } from "svelte/transition";
-  import { groupDone, groupTodos } from "@deskdo/core/dates";
+  import { groupByTag, groupDone, groupTodos } from "@deskdo/core/dates";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import Icon from "./Icon.svelte";
@@ -23,10 +23,12 @@
     flat?: boolean;
     /** 已完成的依完成的日子分組（「已完成」頁） */
     byDay?: boolean;
+    /** 未完成的依標籤分組，不傳就是依期限 */
+    byTag?: boolean;
   }
-  let { todos, done = null, today, showDone, ontoggledone, doneLimit = 50, emptyText = t("沒有待辦事項", "No to-dos"), flat = false, byDay = false }: Props = $props();
+  let { todos, done = null, today, showDone, ontoggledone, doneLimit = 50, emptyText = t("沒有待辦事項", "No to-dos"), flat = false, byDay = false, byTag = false }: Props = $props();
 
-  const groups = $derived(groupTodos(todos, today, null, store.now));
+  const groups = $derived(byTag ? groupByTag(todos, store.orderedTags) : groupTodos(todos, today, null, store.now));
   const doneShown = $derived(done ? done.slice(0, doneLimit) : []);
   const doneOpen = $derived(showDone ?? true);
 </script>
