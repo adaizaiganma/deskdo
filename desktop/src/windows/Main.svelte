@@ -13,6 +13,7 @@
   import { longDate } from "@deskdo/core/dates";
   import { focus } from "@deskdo/core/focus.svelte";
   import { copyList } from "@deskdo/core/listtext";
+  import { reminderSettings } from "@deskdo/core/reminders.svelte";
   import { searcher } from "@deskdo/core/search";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
@@ -277,12 +278,20 @@
 
   onMount(() => {
     focus.drive();
+    reminderSettings.drive(!web);
     invoke<boolean>("get_effects").then((ok) => document.documentElement.classList.toggle("no-effects", !ok));
     if (web) return;
     // 還沒設定時直接打開主視窗顯示設定精靈
     if (store.prefs && !store.prefs.configured) invoke("open_main", { view: null });
-    // 從系統匣、桌面小工具打開某一頁；add 是系統匣的「新增待辦」
-    const off = listen<View | "add">("navigate", (v) => (v === "add" ? focusAdd() : go(v)));
+    // 從系統匣、桌面小工具、通知打開某一頁；add 是系統匣的「新增待辦」
+    const off = listen<View | "add" | `todo:${string}`>("navigate", (v) => {
+      if (v === "add") focusAdd();
+      else if (v.startsWith("todo:")) {
+        // 點了到期的通知：到主頁打開那一筆
+        go("home");
+        store.focus = v.slice(5);
+      } else go(v as View);
+    });
     return () => {
       off.then((f) => f());
     };

@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { focus } from "@deskdo/core/focus.svelte";
   import FocusTimer from "@deskdo/core/ui/FocusTimer.svelte";
+  import { reminderSettings } from "@deskdo/core/reminders.svelte";
   import { searcher } from "@deskdo/core/search";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
@@ -129,6 +130,7 @@
 
   onMount(() => {
     focus.drive();
+    reminderSettings.drive(false);
     // 下面兩個都是 Android App 才有的（通知列、主畫面小工具）
     if (store.prefs?.web) return;
     const off = listen<string>("navigate", (v) => {

@@ -1,4 +1,4 @@
-//! 到了時間跳出 Windows 通知（番茄鐘）。前端排好時間後，視窗藏起來也會準時跳。
+//! 到了時間跳出 Windows 通知（番茄鐘、待辦到期）。前端排好時間後，視窗藏起來也會準時跳。
 
 use crate::windows;
 use std::{
@@ -65,7 +65,13 @@ fn show(app: &AppHandle, id: &str, title: &str, body: &str) {
         .title(title)
         .text1(body)
         .on_activated(move |_| {
-            windows::show_main(&handle, (view == "focus").then_some("focus"));
+            // 番茄鐘打開番茄鐘頁；待辦（due:<id>）打開那一筆；每天的摘要打開主頁
+            let go = match view.strip_prefix("due:") {
+                Some(todo) => format!("todo:{todo}"),
+                None if view == "focus" => "focus".into(),
+                None => "home".into(),
+            };
+            windows::show_main(&handle, Some(&go));
             Ok(())
         })
         .show();

@@ -10,6 +10,7 @@
   import { countdown, PairingFlow } from "@deskdo/core/pairing.svelte";
   import { qrPath } from "@deskdo/core/qr";
   import { store } from "@deskdo/core/store.svelte";
+  import ReminderSettings from "@deskdo/core/ui/ReminderSettings.svelte";
   import type { Connector, Device, UpdateInfo } from "@deskdo/core/types";
 
   /** 開啟設定精靈（new：第一次設定；update：更新雲端） */
@@ -262,6 +263,13 @@
         </div>
         {#if store.cloudOutdated}<button class="primary" onclick={() => onsetup("update")}>{t("更新雲端", "Update cloud")}</button>{/if}
       </div>
+    </section>
+  {/if}
+
+  {#if p?.configured && web}
+    <section class="card">
+      <h2>{t("提醒", "Reminders")}</h2>
+      <ReminderSettings />
     </section>
   {/if}
 
