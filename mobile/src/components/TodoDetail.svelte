@@ -3,7 +3,7 @@
   import { onDestroy, tick, untrack } from "svelte";
   import { fly } from "svelte/transition";
   import { appendCheck, checkItems, continueCheck, toggleCheck } from "@deskdo/core/checklist";
-  import { addDays, localDate, longDate, monthDay, nextMonday, relativeDue, rowDue } from "@deskdo/core/dates";
+  import { dueChoices, localDate, longDate, monthDay, relativeDue, rowDue } from "@deskdo/core/dates";
   import { Draft } from "@deskdo/core/draft";
   import { findLinks } from "@deskdo/core/findlinks";
   import { openLink as openUrl } from "@deskdo/core/open";
@@ -101,12 +101,7 @@
   // ---- 期限 ----
   let duePanel = $state(false);
   const dueInfo = $derived(due ? rowDue(due, today, dueTime, store.now) : null);
-  const dueChips = $derived([
-    { label: t("今天", "Today"), value: today },
-    { label: t("明天", "Tomorrow"), value: addDays(today, 1) },
-    { label: t("下週一", "Next Mon"), value: nextMonday(today) },
-    { label: t("無期限", "No date"), value: null },
-  ]);
+  const dueChips = $derived(dueChoices(today));
   let dateInput = $state<HTMLInputElement>();
   function pickDate() {
     try {

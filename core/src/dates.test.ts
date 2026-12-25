@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { addMonths, dayDistance, fullDate, groupDone, longDate, monthGrid, monthTitle, nextYearly, rowDue, spanParts, spanText } from "./dates";
+import { addMonths, dayDistance, dueChoices, fullDate, groupDone, longDate, monthGrid, monthTitle, nextYearly, rowDue, spanParts, spanText } from "./dates";
 import { i18n } from "./i18n.svelte";
 import { QUOTES, quoteOf } from "./quotes";
 import type { Todo } from "./types";
@@ -109,4 +109,13 @@ test("groupDone splits completed to-dos by the day they were done", () => {
     ["週一 10/5", "", "d"],
     ["更早", "", "e"],
   ]);
+});
+
+test("due choices don't list the same day twice", () => {
+  const days = (today: string) => dueChoices(today).map((c) => c.value);
+  // 週三：今天、明天、週六、下週一、一週後
+  expect(days("2026-10-14")).toEqual(["2026-10-14", "2026-10-15", "2026-10-17", "2026-10-19", "2026-10-21", null]);
+  // 週日的明天就是下週一；週一的一週後也是下週一
+  expect(days("2026-10-18")).toEqual(["2026-10-18", "2026-10-19", "2026-10-25", null]);
+  expect(days("2026-10-19")).toEqual(["2026-10-19", "2026-10-20", "2026-10-24", "2026-10-26", null]);
 });

@@ -39,6 +39,40 @@ describe("parseQuickAdd", () => {
   });
 });
 
+describe("this week, the week after next, and hours from now", () => {
+  test("weeks start on Monday", () => {
+    const wed = "2026-10-14";
+    expect(parseDue("這週五", wed)).toBe("2026-10-16");
+    expect(parseDue("本週日", wed)).toBe("2026-10-18");
+    expect(parseDue("這週三", wed)).toBe(wed);
+    expect(parseDue("thisfri", wed)).toBe("2026-10-16");
+    // 已經過了，不猜是哪一天
+    expect(parseDue("這週一", wed)).toBeNull();
+    expect(parseDue("週一", wed)).toBe("2026-10-19");
+    expect(parseDue("下週一", wed)).toBe("2026-10-19");
+    expect(parseDue("下下週一", wed)).toBe("2026-10-26");
+    expect(parseDue("nextmon", wed)).toBe("2026-10-19");
+  });
+
+  test("hours and minutes set the time too", () => {
+    const at = (w: string, now: string) => {
+      const x = parseQuickAdd(`收衣服 @${w}`, TODAY, TODAY, now);
+      return x?.due ? `${x.due} ${x.dueTime}` : x?.title;
+    };
+    expect(at("3小時後", "09:05")).toBe("2026-10-10 12:05");
+    expect(at("半小時後", "09:05")).toBe("2026-10-10 09:35");
+    expect(at("一個半小時後", "09:05")).toBe("2026-10-10 10:35");
+    expect(at("1.5小時後", "23:00")).toBe("2026-10-11 00:30");
+    expect(at("90分鐘後", "09:00")).toBe("2026-10-10 10:30");
+    expect(at("2hours", "09:00")).toBe("2026-10-10 11:00");
+    expect(at("30min", "09:00")).toBe("2026-10-10 09:30");
+    expect(at("30小時後", "20:00")).toBe("2026-10-12 02:00");
+    // 太遠、像名稱的不當成時間
+    expect(at("999小時後", "09:00")).toBe("收衣服 @999小時後");
+    expect(at("2h", "09:00")).toBe("收衣服 @2h");
+  });
+});
+
 describe("parseSteps", () => {
   test("single step is the same as parseQuickAdd", () => {
     expect(parseSteps("買牛奶 #生活", TODAY)).toEqual([{ title: "買牛奶", tags: ["生活"] }]);

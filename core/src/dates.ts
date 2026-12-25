@@ -91,6 +91,20 @@ export function nextMonday(today: string): string {
   return addDays(today, 7 - mondayIndex(today));
 }
 
+/** 編輯時可以直接點的期限；日子重複的（例如週日的「明天」和「下週一」）只留一個 */
+export function dueChoices(today: string): { label: string; value: string | null }[] {
+  const cur = mondayIndex(today);
+  const list = [
+    { label: t("今天", "Today"), value: today },
+    { label: t("明天", "Tomorrow"), value: addDays(today, 1) },
+    // 週四以前才列出這個週末，不然就是明天或已經到了
+    ...(cur <= 3 ? [{ label: t("週六", "Sat"), value: addDays(today, 5 - cur) }] : []),
+    { label: t("下週一", "Next Mon"), value: nextMonday(today) },
+    { label: t("一週後", "In a week"), value: addDays(today, 7) },
+  ];
+  return [...list.filter((c, i) => list.findIndex((x) => x.value === c.value) === i), { label: t("無期限", "No date"), value: null }];
+}
+
 /** 快速新增預覽、編輯面板用：今天／明天 15:00／後天／週五 10/16 */
 export function relativeDue(due: string, today: string, time: string | null = null): string {
   const at = time ? ` ${time}` : "";

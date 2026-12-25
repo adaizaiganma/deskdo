@@ -3,7 +3,7 @@
   import { tick, untrack } from "svelte";
   import { fade, slide } from "svelte/transition";
   import { appendCheck, checkItems, checkProgress, continueCheck, toggleCheck } from "@deskdo/core/checklist";
-  import { addDays, localDate, monthDay, nextMonday, relativeDue, rowDue } from "@deskdo/core/dates";
+  import { dueChoices, localDate, monthDay, relativeDue, rowDue } from "@deskdo/core/dates";
   import { Draft } from "@deskdo/core/draft";
   import { findLinks } from "@deskdo/core/findlinks";
   import { openLink } from "@deskdo/core/open";
@@ -67,12 +67,7 @@
       .slice(0, 8);
   });
 
-  const dueChips = $derived([
-    { label: t("今天", "Today"), value: today },
-    { label: t("明天", "Tomorrow"), value: addDays(today, 1) },
-    { label: t("下週一", "Next Mon"), value: nextMonday(today) },
-    { label: t("無期限", "No date"), value: null },
-  ]);
+  const dueChips = $derived(dueChoices(today));
 
   // 打開編輯時載入草稿；收合時把標題、備註、期限、標籤、優先一起存回去
   let wasEditing = false;
