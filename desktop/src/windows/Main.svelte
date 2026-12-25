@@ -11,6 +11,7 @@
   import Toast from "../components/Toast.svelte";
   import TodoList from "../components/TodoList.svelte";
   import { longDate } from "@deskdo/core/dates";
+  import { copyList } from "@deskdo/core/listtext";
   import { searcher } from "@deskdo/core/search";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
@@ -216,6 +217,9 @@
           : t("沒有待辦事項\n享受一下空白吧", "No to-dos\nEnjoy the empty space"),
     };
   });
+
+  /** 「全部」頁目前列出來的（篩選、搜尋之後） */
+  const listed = $derived([...page.todos.filter(matches), ...(doneOnly ? (page.done ?? []).filter(matches) : [])]);
 
   // 篩選中的資料夾被改名或刪除、標籤沒有了就取消篩選
   $effect(() => {
@@ -437,6 +441,9 @@
                     {f.label}<span>{f.count}</span>
                   </button>
                 {/each}
+                {#if listed.length}
+                  <button class="tool" onclick={() => copyList(listed, today)} title={t("把下面的清單複製成文字，一行一項", "Copy the list below as text, one per line")}>{t("複製清單", "Copy list")}</button>
+                {/if}
               </div>
             {/if}
             {#if view === "calendar"}
@@ -774,6 +781,11 @@
     font-size: 13px;
     color: var(--sub);
     transition: background 0.12s, color 0.12s;
+  }
+  /* 靠右的工具 */
+  .filters .tool {
+    margin-left: auto;
+    background: none;
   }
   .filters button:hover {
     color: var(--text);
