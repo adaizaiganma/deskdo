@@ -4,7 +4,29 @@
  */
 
 export const REPEATS = ["daily", "weekdays", "weekly", "biweekly", "monthly", "yearly"] as const;
-export type Repeat = (typeof REPEATS)[number];
+/**
+ * 除了固定的幾種，還有（雲端版本 11 起）：
+ * - days:3    每 3 天（2–365）
+ * - week:135  每週一三五：一週裡的幾天，1 是週一，照順序、不重複
+ */
+export type Repeat = (typeof REPEATS)[number] | `days:${number}` | `week:${number}`;
+
+export const MAX_DAYS = 365;
+/** 固定的幾種以外的寫法 */
+export const REPEAT_PATTERN = /^(?:days:(?:[2-9]|[1-9]\d|[12]\d\d|3[0-5]\d|36[0-5])|week:(?=\d)1?2?3?4?5?6?7?)$/;
+
+export const isRepeat = (x: unknown): x is Repeat => typeof x === "string" && ((REPEATS as readonly string[]).includes(x) || REPEAT_PATTERN.test(x));
+
+/** 雲端版本 11 起才有的 */
+export const isCustom = (repeat: Repeat) => repeat.includes(":");
+
+/** 每幾天一次；不是這種的是 null */
+export const everyDays = (repeat: Repeat): number | null => (repeat.startsWith("days:") ? Number(repeat.slice(5)) : null);
+export const daysRepeat = (n: number): Repeat => (n === 1 ? "daily" : `days:${n}`);
+
+/** 一週的哪幾天（0 是週一）；不是這種的是 null */
+export const repeatWeekdays = (repeat: Repeat): number[] | null => (repeat.startsWith("week:") ? [...repeat.slice(5)].map((d) => Number(d) - 1) : null);
+export const weekRepeat = (days: number[]): Repeat => `week:${[...new Set(days)].sort().map((d) => d + 1).join("")}` as Repeat;
 
 const DAY = 86_400_000;
 const ms = (iso: string) => Date.parse(`${iso}T00:00:00Z`);
@@ -40,12 +62,14 @@ export function nextRepeat(repeat: Repeat, on: string, after: string): string {
     while (repeatDate(plusMonths(on, k * step)) <= after) k++;
     return plusMonths(on, k * step);
   }
-  if (repeat === "weekdays") {
+  const days = repeat === "weekdays" ? [0, 1, 2, 3, 4] : repeatWeekdays(repeat);
+  if (days) {
     let time = Math.max(ms(from), ms(after)) + DAY;
-    while (new Date(time).getUTCDay() % 6 === 0) time += DAY;
+    while (!days.includes((new Date(time).getUTCDay() + 6) % 7)) time += DAY;
     return iso(time);
   }
-  const step = DAY * { daily: 1, weekly: 7, biweekly: 14 }[repeat];
+  // 不認得的（以後新增的）當成每天，免得整個畫面壞掉
+  const step = DAY * (everyDays(repeat) ?? ({ daily: 1, weekly: 7, biweekly: 14 } as Record<string, number>)[repeat] ?? 1);
   const k = Math.max(1, Math.floor((ms(after) - ms(from)) / step) + 1);
   return iso(ms(from) + k * step);
 }

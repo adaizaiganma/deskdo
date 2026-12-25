@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
   import { invoke, listen } from "@deskdo/core/backend";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import Calendar from "../components/Calendar.svelte";
 
   import DoneStats from "../components/DoneStats.svelte";
@@ -11,11 +11,18 @@
   import Toast from "../components/Toast.svelte";
   import TodoList from "../components/TodoList.svelte";
   import { longDate } from "@deskdo/core/dates";
+  import { focus } from "@deskdo/core/focus.svelte";
+  import { GROUP_BY, groupByLabel, grouping, type GroupBy } from "@deskdo/core/grouping.svelte";
   import { copyList } from "@deskdo/core/listtext";
+  import SelectBar from "@deskdo/core/ui/SelectBar.svelte";
+  import { selection } from "@deskdo/core/select.svelte";
+  import { reminderSettings } from "@deskdo/core/reminders.svelte";
   import { searcher } from "@deskdo/core/search";
+  import { countdowns } from "@deskdo/core/countdowns.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import Countdowns from "./Countdowns.svelte";
+  import Focus from "./Focus.svelte";
   import Home from "./Home.svelte";
   import Folders from "./Folders.svelte";
   import Settings from "./Settings.svelte";
@@ -23,7 +30,7 @@
   import SyncStatus from "./SyncStatus.svelte";
   import TitleBar from "./TitleBar.svelte";
 
-  type View = "home" | "all" | "calendar" | "countdown" | "settings" | "folders";
+  type View = "home" | "all" | "calendar" | "countdown" | "focus" | "settings" | "folders";
   /** 「全部」頁的篩選：未完成、沒有期限、已完成 */
   type AllFilter = "open" | "nodue" | "done";
 
@@ -57,6 +64,14 @@
   const web = !!store.prefs?.web;
   const collapsed = $derived(web ? !expanded : narrow);
   const needsSetup = $derived(!!store.prefs && !store.prefs.configured && !web);
+
+  // 倒數日：收到雲端的清單、這裡改了，就同步
+  $effect(() => {
+    countdowns.edits;
+    const remote = store.snap.countdowns;
+    if (remote) untrack(() => void countdowns.sync($state.snapshot(remote)));
+  });
+
   $effect(() => {
     if (needsSetup && !wizard) wizard = "new";
   });
@@ -72,6 +87,7 @@
     { id: "all", get label() { return t("全部", "All"); }, icon: "inbox", count: () => open.length },
     { id: "calendar", get label() { return t("日曆", "Calendar"); }, icon: "calendar", count: () => 0 },
     { id: "countdown", get label() { return t("倒數日", "Countdowns"); }, icon: "hourglass", count: () => 0 },
+    { id: "focus", get label() { return t("番茄鐘", "Focus timer"); }, icon: "timer", count: () => 0 },
   ];
   // 依標籤、資料夾篩選時也列出還沒輪到的步驟（淡色顯示）：它的前一步可能是別的標籤，不列出來就找不到了
   const countOf = (tag: string) => store.allOpen.filter((t) => t.tags.includes(tag)).length;
@@ -107,15 +123,6 @@
     }
   }
 
-  /** 「全部」頁依標籤分組（每台電腦各自記住） */
-  let byTag = $state(readFlag("main.byTag"));
-  function toggleByTag() {
-    byTag = !byTag;
-    try {
-      localStorage.setItem("main.byTag", byTag ? "1" : "0");
-    } catch {}
-  }
-
   function toggleSidebar() {
     if (web) {
       expanded = !expanded;
@@ -132,7 +139,7 @@
     searchOpen = false;
   }
 
-  /** 倒數日、設定、整理標籤沒有待辦可以找：開始打字就到「全部」，側欄維持展開才能繼續打 */
+  /** 倒數日、番茄鐘、設定、整理標籤沒有待辦可以找：開始打字就到「全部」，側欄維持展開才能繼續打 */
   function onSearch() {
     if (!searchText || view === "home" || view === "all" || view === "calendar") return;
     allFilter = "open";
@@ -247,7 +254,7 @@
 
   /** 到有快速新增的頁面，把游標放進輸入框 */
   async function focusAdd() {
-    if (view === "settings" || view === "folders" || view === "countdown") go("home");
+    if (view === "settings" || view === "folders" || view === "countdown" || view === "focus") go("home");
     else if (doneOnly) allFilter = "open";
     await tick();
     quickAdd?.focus();
@@ -273,12 +280,21 @@
   }
 
   onMount(() => {
+    focus.drive();
+    reminderSettings.drive(!web);
     invoke<boolean>("get_effects").then((ok) => document.documentElement.classList.toggle("no-effects", !ok));
     if (web) return;
     // 還沒設定時直接打開主視窗顯示設定精靈
     if (store.prefs && !store.prefs.configured) invoke("open_main", { view: null });
-    // 從系統匣、桌面小工具打開某一頁；add 是系統匣的「新增待辦」
-    const off = listen<View | "add">("navigate", (v) => (v === "add" ? focusAdd() : go(v)));
+    // 從系統匣、桌面小工具、通知打開某一頁；add 是系統匣的「新增待辦」
+    const off = listen<View | "add" | `todo:${string}`>("navigate", (v) => {
+      if (v === "add") focusAdd();
+      else if (v.startsWith("todo:")) {
+        // 點了到期的通知：到主頁打開那一筆
+        go("home");
+        store.focus = v.slice(5);
+      } else go(v as View);
+    });
     return () => {
       off.then((f) => f());
     };
@@ -347,8 +363,9 @@
         {/if}
         {#each nav as n, i (n.id)}
           <button class="nav" class:on={view === n.id || (n.id === "all" && view === "folders")} onclick={() => go(n.id)} title={web ? (collapsed ? n.label : undefined) : t(`${n.label}（Ctrl+${i + 1}）`, `${n.label} (Ctrl+${i + 1})`)}>
-            <span class="nicon" class:accent={n.id === "home"}><Icon name={n.icon} /></span>
+            <span class="nicon" class:accent={n.id === "home" || (n.id === "focus" && focus.active)}><Icon name={n.icon} /></span>
             <span class="nlabel">{n.label}</span>
+            {#if n.id === "focus" && focus.active}<span class="ncount time">{focus.text}</span>{/if}
             {#if n.count()}<span class="ncount" class:warn={n.id === "home" && store.overdueCount}>{n.count()}</span>{/if}
           </button>
         {/each}
@@ -388,6 +405,8 @@
         <Home bind:this={quickAdd} {today} {matches} search={searchText} top={banners} oncountdowns={() => go("countdown")} />
       {:else if view === "countdown"}
         <div class="scroll"><Countdowns {today} /></div>
+      {:else if view === "focus"}
+        <div class="scroll"><Focus /></div>
       {:else if view === "folders"}
         <Folders onupdatecloud={() => (wizard = "update")} onback={() => go("all")} />
       {:else}
@@ -451,8 +470,15 @@
                   </button>
                 {/each}
                 <span class="fill"></span>
-                {#if !doneOnly && store.tags.length}
-                  <button class="tool" aria-pressed={byTag} onclick={toggleByTag} title={t("清單要依期限還是依標籤分組", "Group the list by due date or by tag")}>{byTag ? t("依標籤分組", "By tag") : t("依期限分組", "By due date")}</button>
+                {#if !doneOnly}
+                  <label class="tool by" title={t("清單要怎麼分組", "How to group the list")}>
+                    <select value={grouping.by} aria-label={t("清單要怎麼分組", "How to group the list")} onchange={(e) => grouping.set(e.currentTarget.value as GroupBy)}>
+                      {#each GROUP_BY as by (by)}<option value={by}>{groupByLabel(by)}</option>{/each}
+                    </select>
+                  </label>
+                {/if}
+                {#if !doneOnly && listed.length}
+                  <button class="tool" aria-pressed={selection.on} onclick={() => (selection.on ? selection.stop() : selection.start())} title={t("選好幾項一起改；也可以按住 Ctrl 點待辦", "Change several at once. You can also Ctrl+click a to-do")}>{t("選取", "Select")}</button>
                 {/if}
                 {#if listed.length}
                   <button class="tool" onclick={() => copyList(listed, today)} title={t("把下面的清單複製成文字，一行一項", "Copy the list below as text, one per line")}>{t("複製清單", "Copy list")}</button>
@@ -466,7 +492,7 @@
               <QuickAdd bind:this={quickAdd} defaultTag={page.defaultTag} defaultDue={page.defaultDue} />
             {/if}
             {#if doneOnly && !searchText}<DoneStats done={scopeDone} {today} />{/if}
-            {#key `${view}:${allFilter}:${scopeFolder}:${scopeTag}:${byTag}`}
+            {#key `${view}:${allFilter}:${scopeFolder}:${scopeTag}:${grouping.by}`}
               <TodoList
                 todos={page.todos.filter(matches)}
                 done={page.done ? page.done.filter(matches) : null}
@@ -475,11 +501,15 @@
                 ontoggledone={doneOnly ? undefined : () => (showDone = !showDone)}
                 doneLimit={doneOnly ? 300 : 50}
                 byDay={doneOnly}
-                byTag={byTag && view === "all"}
+                by={view === "all" ? grouping.by : "due"}
+                selectable={view === "all" && !doneOnly}
                 emptyText={searchText ? t(`找不到「${searchText}」`, `Nothing matches "${searchText}"`) : page.empty}
               />
             {/key}
             {#if doneOnly}<OldDone {today} filter={(x) => inScope(x) && matches(x)} />{/if}
+            {#if selection.on && view === "all" && !doneOnly}
+              <div class="select-bar"><SelectBar list={listed} /></div>
+            {/if}
             {/if}
           </div>
         </div>
@@ -799,6 +829,29 @@
   /* 靠右的工具 */
   .filters .tool {
     background: none;
+  }
+  .select-bar {
+    position: sticky;
+    bottom: 16px;
+    z-index: 5;
+  }
+  .by select {
+    height: 30px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--sub);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .by select:hover {
+    color: var(--text);
+  }
+  .by option {
+    background: var(--raised);
+    color: var(--text);
   }
   .filters .fill {
     flex: 1;

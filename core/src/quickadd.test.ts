@@ -286,6 +286,14 @@ test("repeats", () => {
   expect(p("@每週 @10/20")).toEqual(["x", "weekly", "2026-10-20", undefined]);
   expect(p("@10/20 @每週")).toEqual(["x", "weekly", "2026-10-20", undefined]);
   expect(p("@平日", "2026-10-17")).toEqual(["x", "weekdays", "2026-10-19", undefined]);
+  // 每幾天、一週好幾天：從最近的那一天開始
+  expect(p("@每3天")).toEqual(["x", "days:3", thu, undefined]);
+  expect(p("@隔天9:00")).toEqual(["x", "days:2", thu, "09:00"]);
+  expect(p("@每週一三五")).toEqual(["x", "week:135", "2026-10-16", undefined]);
+  expect(p("@每週四、二下午3點")).toEqual(["x", "week:24", thu, "15:00"]);
+  expect(p("@everymon,wed,fri")).toEqual(["x", "week:135", "2026-10-16", undefined]);
+  expect(p("@every10days")).toEqual(["x", "days:10", thu, undefined]);
+  expect(p("@每999天")[1]).toBeUndefined();
   // 看不懂的留在標題
   expect(p("@everynextmon")).toEqual(["x @everynextmon", undefined, undefined, undefined]);
   expect(p("@每月32號")[1]).toBeUndefined();

@@ -1,6 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 提醒（Reminders.kt）：通知、準時的鬧鐘、重新開機後重新排 -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
@@ -22,6 +27,15 @@
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+            <!-- 從別的 App 分享文字、網址過來：新增待辦 -->
+            <intent-filter android:label="@string/share_label">
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
             <!-- Cloudflare 授權完成頁的「回到 Deskdo」（oauth.rs 的 RETURN_URL） -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
@@ -30,6 +44,15 @@
                 <data android:scheme="deskdo" />
             </intent-filter>
         </activity>
+
+        <!-- 長按 App 圖示的捷徑（res/xml/shortcuts.xml） -->
+        <activity
+            android:name=".ShortcutActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <!-- 主畫面小工具（DeskdoWidget.kt） -->
         <receiver
@@ -42,6 +65,17 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/deskdo_widget_info" />
+        </receiver>
+        <!-- 提醒的鬧鐘；系統的廣播不用 exported -->
+        <receiver
+            android:name=".ReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
         </receiver>
         <!-- Android 12 以前的小工具列表 -->
         <service

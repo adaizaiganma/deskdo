@@ -147,6 +147,14 @@ object WidgetStore {
     save(context, o.toString())
   }
 
+  /** 使用者按了更新：抓一次，已經有人在抓就等它。回傳有沒有連上（不管內容有沒有變） */
+  fun refresh(context: Context): Boolean {
+    val started = System.currentTimeMillis()
+    while (fetching.get() && System.currentTimeMillis() - started < 9_000) Thread.sleep(100)
+    if (fetchedAt < started) fetch(context)
+    return fetchedAt >= started
+  }
+
   /**
    * 不靠 App，自己向雲端抓一次清單（GET /api/todos），換掉小工具的待辦和資料夾；
    * 在別的裝置、電腦版或 Claude 改過的，App 沒開也看得到。

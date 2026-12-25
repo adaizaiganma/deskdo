@@ -111,6 +111,15 @@ export class Dish {
     for (const t of this.tags.values()) if (t.folder === from) t.folder = to;
   }
 
+  /** 標籤改名時泡泡留在原地；已經有新名字的泡泡（合併）時不動 */
+  renameTag(from: string, to: string) {
+    const b = this.tags.get(from);
+    if (!b || this.tags.has(to)) return;
+    this.tags.delete(from);
+    b.id = to;
+    this.tags.set(to, b);
+  }
+
   /** 先在畫面上換資料夾，不用等存檔回來 */
   moveTag(tag: string, folder: string | null) {
     const t = this.tags.get(tag);

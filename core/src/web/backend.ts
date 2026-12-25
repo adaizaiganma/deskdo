@@ -6,6 +6,9 @@
 import type { Backend } from "../backend";
 import { localToday } from "../dates";
 import { t } from "../i18n.svelte";
+import { countdowns } from "../countdowns.svelte";
+import type { RemoteCountdowns } from "../countdownsync";
+import { renameIn, renameInFolders } from "../tags";
 import type { Folder, Prefs, Snapshot, SyncStatus, Todo } from "../types";
 
 /** 刪除後可以「復原」的時間；過了才真的送出 DELETE */
@@ -145,6 +148,8 @@ export interface WebOptions {
 export class WebBackend implements Backend {
   #todos: Todo[] = [];
   #folders: Folder[] = [];
+  /** 不存進快取：舊的拿來合併會出錯 */
+  #countdowns: RemoteCountdowns | null = null;
   #serverToday: string | null = null;
   #status: SyncStatus = "syncing";
   #message = "";
@@ -228,6 +233,10 @@ export class WebBackend implements Backend {
         return this.#emitState();
       case "set_folders":
         return this.#setFolders(args.folders ?? []);
+      case "save_countdowns":
+        return this.#saveCountdowns(args);
+      case "rename_tag":
+        return this.#renameTag(String(args.from ?? ""), args.to == null ? null : String(args.to));
       case "set_language":
         return;
       case "get_connector":
@@ -240,6 +249,12 @@ export class WebBackend implements Backend {
         return this.#revokeDevice(args.id);
       case "create_pairing":
         return this.#createPairing();
+      case "notify_at":
+        return this.#notifyAt(args.id, args.at, args.title, args.body);
+      case "notify_cancel":
+        return this.#cancelNotify(args.id);
+      case "notify_allow":
+        return this.#allowNotify();
       case "web_pair":
         return this.#pair(args.code, args.name);
       case "web_logout":
@@ -262,6 +277,7 @@ export class WebBackend implements Backend {
     return {
       todos: this.#visibleTodos(),
       folders: this.#folders.map((f) => ({ name: f.name, tags: [...f.tags] })),
+      countdowns: this.#countdowns,
       today: this.#today(),
       status: this.#status,
       message: this.#message,
@@ -403,6 +419,7 @@ export class WebBackend implements Backend {
         this.#todos = r.data.todos;
         // 雲端版本 4 起才有資料夾；舊版沒有這個欄位就當作沒有資料夾
         this.#folders = Array.isArray(r.data.folders) ? r.data.folders : [];
+        this.#countdowns = r.data.countdowns ?? null;
         saveCache({ today: this.#serverToday, todos: this.#todos, folders: this.#folders });
       }
       this.#status = "ok";
@@ -545,6 +562,43 @@ export class WebBackend implements Backend {
     );
   }
 
+  /** 倒數日的修改；畫面由 countdowns.svelte.ts 管，失敗時它會再試，所以不改同步狀態 */
+  async #saveCountdowns(body: Record<string, any>): Promise<RemoteCountdowns> {
+    const r = await send("POST", "/api/countdowns", body);
+    this.#checkAuth(r);
+    if (r.error) throw r.error;
+    // 抓到一半的清單是舊的
+    this.#changes++;
+    this.#countdowns = r.data.countdowns;
+    return r.data.countdowns;
+  }
+
+  /** 所有待辦和資料夾裡的標籤一起改；to 是 null 表示拿掉 */
+  async #renameTag(from: string, to: string | null) {
+    const oldFolders = this.#folders;
+    const before = new Map(this.#todos.filter((t) => t.tags.includes(from)).map((t) => [t.id, t]));
+    this.#folders = renameInFolders(this.#folders, from, to);
+    // tag 要一起改，不然標籤全拿掉時 normalized 會用舊的補回來
+    this.#todos = this.#todos.map((t) => {
+      if (!before.has(t.id)) return t;
+      const tags = renameIn(t.tags, from, to);
+      return { ...t, tags, tag: tags[0] ?? null };
+    });
+    this.#begin();
+    this.#emitState();
+
+    const r = await send("POST", "/api/tags/rename", { from, to });
+    this.#checkAuth(r);
+    this.#finish(
+      this.#failure(r),
+      () => {},
+      () => {
+        this.#folders = oldFolders;
+        this.#todos = this.#todos.map((t) => before.get(t.id) ?? t);
+      },
+    );
+  }
+
   /** 先從畫面上隱藏；DELETE_DELAY_MS 之內呼叫 undo_delete 就不會真的刪除 */
   async #delete(id: string) {
     if (id.startsWith("tmp-")) return;
@@ -602,12 +656,52 @@ export class WebBackend implements Backend {
     if (r.error) throw r.error;
     this.#todos = [];
     this.#folders = [];
+    this.#countdowns = null;
+    countdowns.forget();
     this.#etag = null;
     try {
       localStorage.removeItem(CACHE_KEY);
     } catch {}
     this.#emitState();
     this.#setPaired(false);
+  }
+
+  // ---- 通知：網頁開著（可以在背景）才會跳 ----
+
+  #notices = new Map<string, ReturnType<typeof setTimeout>>();
+
+  async #allowNotify(): Promise<boolean> {
+    if (typeof Notification === "undefined") return false;
+    if (Notification.permission === "default") await Notification.requestPermission();
+    return Notification.permission === "granted";
+  }
+
+  #notifyAt(id: string, at: number, title: string, body: string) {
+    this.#cancelNotify(id);
+    const wait = at - Date.now();
+    // setTimeout 最多 24.8 天，超過會變成馬上觸發；過去的不用跳
+    if (wait < 0 || wait > 2 ** 31 - 1) return;
+    this.#notices.set(
+      id,
+      setTimeout(() => {
+        this.#notices.delete(id);
+        // 正在看著畫面時，畫面上已經有提示了
+        if (typeof Notification === "undefined" || Notification.permission !== "granted" || document.visibilityState === "visible") return;
+        // Android 的瀏覽器不能直接 new Notification，要經過 service worker
+        navigator.serviceWorker
+          ?.getRegistration()
+          .then((r) => {
+            if (r) return r.showNotification(title, { body, tag: id });
+            new Notification(title, { body, tag: id });
+          })
+          .catch(() => {});
+      }, wait),
+    );
+  }
+
+  #cancelNotify(id: string) {
+    clearTimeout(this.#notices.get(id));
+    this.#notices.delete(id);
   }
 
   // ---- 連接器與裝置（設定頁用） ----

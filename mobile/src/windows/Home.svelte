@@ -13,7 +13,7 @@
   import TodoItem from "../components/TodoItem.svelte";
   import TopBar from "../components/TopBar.svelte";
   import { closeOnBack } from "../lib/back.svelte";
-  import { quadrants, type QuadrantKey } from "../lib/matrix";
+  import { quadrants, type QuadrantKey } from "@deskdo/core/matrix";
   import { ui } from "../lib/ui.svelte";
   import SyncStatus from "./SyncStatus.svelte";
 

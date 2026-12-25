@@ -414,4 +414,81 @@ err, r = call("complete_todo", {"id": r["todo"]["id"]})
 check(not err and r["next_occurrence"]["due"] == plus(1) and r["next_occurrence"]["sourceRef"] is None, "MCP complete_todo 回傳下一次")
 clear()
 
+# --- 每幾天、一週好幾天（雲端版本 11） ---
+s, _, t = api("POST", "/api/todos", {"title": "澆花", "due": day, "repeat": "days:3"})
+check(s == 201 and t["repeat"] == "days:3", "新增每 3 天")
+api("PATCH", f"/api/todos/{t['id']}", {"done": True})
+check([x["due"] for x in open_todos()] == [plus(3)], "完成 → 三天後")
+clear()
+wd = datetime.date.fromisoformat(day).isoweekday()
+two = sorted([wd, wd % 7 + 1])
+s, _, t = api("POST", "/api/todos", {"title": "運動", "due": day, "repeat": f"week:{two[0]}{two[1]}"})
+api("PATCH", f"/api/todos/{t['id']}", {"done": True})
+o = open_todos()
+check(s == 201 and [x["due"] for x in o] == [plus(1)], "一週兩天：完成 → 隔天")
+api("PATCH", f"/api/todos/{o[0]['id']}", {"done": True})
+check(plus(1) < open_todos()[0]["due"] <= plus(7), "再完成 → 下週")
+for bad in ["days:1", "days:400", "week:31", "week:"]:
+    check(api("POST", "/api/todos", {"title": "x", "due": day, "repeat": bad})[0] == 400, f"{bad} → 400")
+clear()
+err, r = call("add_todo", {"title": "健身", "due": day, "repeat": "week:135"})
+check(not err and r["todo"]["repeat"] == "week:135", "MCP 也可以用")
+clear()
+
+# --- 標籤改名、合併、拿掉（雲端版本 11） ---
+def tags_of():
+    return {x["title"]: x["tags"] for x in api("GET", "/api/todos")[2]["todos"]}
+
+
+api("PUT", "/api/folders", {"folders": [{"name": "課", "tags": ["甲", "乙"]}, {"name": "其他", "tags": ["丙"]}]})
+s, _, a = api("POST", "/api/todos", {"title": "一", "tags": ["x", "甲", "y"]})
+api("POST", "/api/todos", {"title": "二", "tags": ["甲", "丙"]})
+s, _, b = api("POST", "/api/todos", {"title": "三", "tags": ["甲"]})
+api("PATCH", f"/api/todos/{b['id']}", {"done": True})
+api("POST", "/api/todos", {"title": "四", "tags": ["甲甲"]})
+v = api("GET", "/api/todos")[2]["version"]
+s, _, r = api("POST", "/api/tags/rename", {"from": "甲", "to": "#丁"})
+check(s == 200 and r["changed"] == 3 and r["folders"][0]["tags"] == ["丁", "乙"], "標籤改名：資料夾跟著改")
+check(tags_of() == {"一": ["x", "丁", "y"], "二": ["丁", "丙"], "三": ["丁"], "四": ["甲甲"]}, "位置不變、已完成的也改、名字只有一部分一樣的不動")
+l = api("GET", "/api/todos")[2]
+check(l["version"] > v and [x["tag"] for x in l["todos"] if x["title"] == "三"] == ["丁"], "版本號有增加；舊版 App 看的 tag 也改了")
+s, _, r = api("POST", "/api/tags/rename", {"from": "丁", "to": "丙"})
+check(s == 200 and tags_of()["二"] == ["丙"] and [f["tags"] for f in r["folders"]] == [["乙"], ["丙"]], "併進已經有的標籤：不重複，留在原本的資料夾")
+s, _, r = api("POST", "/api/tags/rename", {"from": "丙", "to": None})
+check(s == 200 and tags_of() == {"一": ["x", "y"], "二": [], "三": [], "四": ["甲甲"]}, "從所有待辦拿掉")
+check(all(x["tag"] is None for x in api("GET", "/api/todos")[2]["todos"] if not x["tags"]), "沒有標籤的 tag 是空的")
+v = api("GET", "/api/todos")[2]["version"]
+s, _, r = api("POST", "/api/tags/rename", {"from": "沒有這個", "to": "z"})
+check(s == 200 and r["changed"] == 0 and api("GET", "/api/todos")[2]["version"] == v, "沒有人用的標籤：什麼都不變")
+check(api("POST", "/api/tags/rename", {"from": "x", "to": " # "})[0] == 400, "改成空的 → 400")
+check(api("GET", "/api/tags/rename")[0] == 405 and api("POST", "/api/tags")[0] == 404, "其他用法 → 405、404")
+api("PUT", "/api/folders", {"folders": []})
+clear()
+
+# --- 倒數日同步（雲端版本 11） ---
+def cds():
+    return api("GET", "/api/todos")[2]["countdowns"]
+
+
+def cd(id, title, date="2030-01-12", yearly=False, pinned=True):
+    return {"id": id, "title": title, "date": date, "yearly": yearly, "pinned": pinned}
+
+
+r = cds()
+api("POST", "/api/countdowns", {"db": r["db"], "set": [], "remove": [x["id"] for x in r["items"]]})
+c0 = cds()
+check(len(c0["db"]) == 16 and c0["items"] == [], "GET 一併回傳倒數日和資料庫的代號")
+s, _, b = api("POST", "/api/countdowns", {"db": c0["db"], "set": [cd("a", " 期末考 "), cd("b", "生日", "2005-03-04", True, False)], "remove": []})
+check(s == 200 and b["countdowns"]["items"] == [cd("a", "期末考"), cd("b", "生日", "2005-03-04", True, False)], "新增")
+check(b["countdowns"]["v"] > c0["v"] and cds() == b["countdowns"], "版本號有增加")
+v = cds()["v"]
+api("POST", "/api/countdowns", {"db": c0["db"], "set": [cd("a", "期末考")], "remove": ["沒有這個"]})
+check(cds()["v"] == v, "重送一樣的內容：版本號不變")
+s, _, b = api("POST", "/api/countdowns", {"db": c0["db"], "set": [cd("a", "期末考（改期）", "2030-01-15")], "remove": ["b"]})
+check(b["countdowns"]["items"] == [cd("a", "期末考（改期）", "2030-01-15")] and b["countdowns"]["v"] > v, "修改和刪除")
+check(api("POST", "/api/countdowns", {"db": "別的", "set": [], "remove": ["a"]})[0] == 409 and len(cds()["items"]) == 1, "不是同一個資料庫 → 409，不會動到")
+check(api("POST", "/api/countdowns", {"db": c0["db"], "set": [cd("c", "x", "明天")], "remove": []})[0] == 400, "日期格式錯誤 → 400")
+check(api("GET", "/api/countdowns")[0] == 405, "GET → 405")
+api("POST", "/api/countdowns", {"db": c0["db"], "set": [], "remove": ["a"]})
+
 print("\nALL PASSED")

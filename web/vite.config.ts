@@ -51,6 +51,14 @@ self.addEventListener("activate", (e) => {
   );
 });
 
+// 點了通知：回到已經開著的網頁，沒有就打開一個
+self.addEventListener("notificationclick", (e) => {
+  e.notification.close();
+  e.waitUntil(
+    self.clients.matchAll({ type: "window" }).then((list) => (list[0] ? list[0].focus() : self.clients.openWindow("./"))),
+  );
+});
+
 // 網頁本身（index.html）先用網路，連不上才用快取；其他檔案先用快取。API、配對不經過這裡。
 self.addEventListener("fetch", (e) => {
   const req = e.request;

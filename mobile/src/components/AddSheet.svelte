@@ -65,17 +65,21 @@
     const filled = prepare(text, { tag: defaultTag, due: defaultDue });
     if (!filled) return;
     const sent = text;
+    const note = unsent.note;
+    if (note) filled[0] = { ...filled[0], note: [filled[0].note, note].filter(Boolean).join("\n") };
     const retry = { tag: defaultTag, due: defaultDue };
     discard();
     // 沒有存成功（例如離線）就帶著打好的字重新打開，除非已經在新增下一筆
     if ((await store.addSteps(filled)) || ui.adding || unsent.text) return;
     unsent.text = sent;
+    unsent.note = note;
     ui.add(retry);
   }
 
   /** 關掉面板，不留打到一半的字 */
   function discard() {
     unsent.text = "";
+    unsent.note = "";
     pasted.clear();
     onclose();
   }
@@ -126,6 +130,14 @@
     {#if parsed?.priority === "low"}<span class="chip">{t("低優先", "Low priority")}</span>{/if}
   </div>
 
+  {#if unsent.note}
+    <div class="note">
+      <Icon name="note" size={16} />
+      <span>{unsent.note}</span>
+      <button onclick={() => (unsent.note = "")} aria-label={t("不要存備註", "Leave out the note")}><Icon name="close" size={16} /></button>
+    </div>
+  {/if}
+
   {#if suggestions.length}
     <div class="row">
       {#each suggestions as s (s)}
@@ -171,6 +183,36 @@
   }
   input::placeholder {
     color: var(--faint);
+  }
+  .note {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 12px;
+    padding: 4px 4px 4px 12px;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--text) 6%, transparent);
+    color: var(--sub);
+    font-size: 13px;
+  }
+  .note span {
+    flex: 1;
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  .note button {
+    width: 40px;
+    height: 40px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    color: var(--sub);
   }
   .pasted {
     max-height: 34vh;

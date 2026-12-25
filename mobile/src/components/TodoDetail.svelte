@@ -5,10 +5,13 @@
   import { appendCheck, checkItems, continueCheck, toggleCheck } from "@deskdo/core/checklist";
   import { dueChoices, localDate, longDate, monthDay, relativeDue, rowDue } from "@deskdo/core/dates";
   import { Draft } from "@deskdo/core/draft";
+  import { focus } from "@deskdo/core/focus.svelte";
   import { findLinks } from "@deskdo/core/findlinks";
   import { openLink as openUrl } from "@deskdo/core/open";
   import { parseQuickAdd } from "@deskdo/core/quickadd";
-  import { repeatChoices, repeatHint } from "@deskdo/core/repeatlabel";
+  import { isCustom, type Repeat } from "@deskdo/core/repeat";
+  import { repeatChoices, repeatHint, sameKind } from "@deskdo/core/repeatlabel";
+  import RepeatDetail from "@deskdo/core/ui/RepeatDetail.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import { closeOnBack } from "../lib/back.svelte";
@@ -33,8 +36,15 @@
   let dueTime = $state<string | null>(start?.dueTime ?? null);
   let tags = $state<string[]>([...(start?.tags ?? [])]);
   let priority = $state<Todo["priority"]>(start?.priority ?? "normal");
-  let repeat = $state(start?.repeat ?? null);
+  let repeat = $state<Repeat | null>(start?.repeat ?? null);
   let repeatPanel = $state(false);
+  /** 選星期、每幾天還要再選細節，不收起來 */
+  function pickRepeat(value: Repeat | null, on: boolean) {
+    if (on) return void (repeatPanel = false);
+    if (value && !store.canUseRepeat(value)) return;
+    repeat = value;
+    repeatPanel = !!value && isCustom(value);
+  }
   const draft = start ? new Draft(start) : null;
   /** 刪掉了就不用再存 */
   let removed = false;
@@ -81,6 +91,13 @@
     const copy = await store.duplicate({ title, note, due, dueTime, tags, priority, repeat });
     copying = false;
     if (copy && ui.detail === id) ui.openTodo(copy.id);
+  }
+
+  /** 用番茄鐘專注在這一筆上多久了 */
+  const focused = $derived(focus.minutesOn(id));
+  function startFocus() {
+    focus.startWith({ id, title: title.trim() || (todo?.title ?? "") });
+    close();
   }
 
   function remove() {
@@ -209,7 +226,7 @@
     if (step.priority === "low" && !store.canUseLow()) return;
     if (step.dueTime && !store.canUseV6("time")) return;
     if ((step.tags?.length ?? 0) > 1 && !store.canUseV6("tags")) return;
-    if (step.repeat && !store.canUseRepeat()) return;
+    if (step.repeat && !store.canUseRepeat(step.repeat)) return;
     const sent = stepText;
     stepText = "";
     stepInput = false;
@@ -336,9 +353,11 @@
           </button>
           {#if repeatPanel}
             <div class="panel">
-              {#each repeatChoices() as r (r.value)}
-                <button class="pill" class:on={repeat === r.value} aria-pressed={repeat === r.value} onclick={() => (!r.value || store.canUseRepeat()) && ((repeat = r.value), (repeatPanel = false))}>{r.label}</button>
+              {#each repeatChoices(due) as r (r.label)}
+                {@const on = sameKind(repeat, r.value)}
+                <button class="pill" class:on aria-pressed={on} onclick={() => pickRepeat(r.value, on)}>{r.label}</button>
               {/each}
+              <RepeatDetail bind:repeat touch />
             </div>
           {/if}
         {/if}
@@ -403,6 +422,18 @@
             {/if}
           </div>
         </div>
+
+        <!-- 番茄鐘 -->
+        {#if !todo.done}
+          <button class="row" onclick={startFocus}>
+            <span class="ricon"><Icon name="timer" size={22} /></span>
+            <span class="rtext">
+              <span class="rmain">{t("開始專注", "Start focusing")}</span>
+              {#if focused}<span class="rsub">{t(`已經專注 ${focused} 分鐘`, `${focused} min so far`)}</span>{/if}
+            </span>
+            <span class="rlabel">{t("番茄鐘", "Focus timer")}</span>
+          </button>
+        {/if}
 
         <!-- 備註 -->
         <label class="row static top-align">

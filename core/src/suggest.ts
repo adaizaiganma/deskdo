@@ -10,11 +10,11 @@ function dueWords(q: string): string[] {
   if (i18n.en) {
     if (n) return [`${n}days`, `${n}hours`, `${n}weeks`, `${n}months`];
     const days = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
-    return q ? ["today", "tomorrow", "weekend", ...days, ...days.map((d) => `next${d}`), "eom", "daily", "weekdays", "weekly", ...days.map((d) => `every${d}`), "biweekly", "monthly", "yearly"] : ["today", "tomorrow", "fri", "nextmon", "weekend", "3days"];
+    return q ? ["today", "tomorrow", "weekend", ...days, ...days.map((d) => `next${d}`), "eom", "daily", "weekdays", "weekly", "every2days", "every3days", ...days.map((d) => `every${d}`), "biweekly", "monthly", "yearly"] : ["today", "tomorrow", "fri", "nextmon", "weekend", "3days"];
   }
   if (n) return [`${n}天後`, ...(+n <= 168 ? [`${n}小時後`] : []), `${n}週後`, `${n}個月後`, ...(+n >= 1 && +n <= 31 ? [`${n}號`] : [])];
   if (!q) return ["今天", "明天", "後天", "週五", "下週一", "月底", "3天後"];
-  return ["今天", "明天", "後天", "大後天", ...[...DAYS].map((d) => `週${d}`), "週末", ...[...DAYS].map((d) => `下週${d}`), ...[...DAYS].map((d) => `下下週${d}`), "半小時後", "月底", "下個月底", "年底", "每天", "每週", "每兩週", "每月", "每年", ...[...DAYS].map((d) => `每週${d}`), "平日"];
+  return ["今天", "明天", "後天", "大後天", ...[...DAYS].map((d) => `週${d}`), "週末", ...[...DAYS].map((d) => `下週${d}`), ...[...DAYS].map((d) => `下下週${d}`), "半小時後", "月底", "下個月底", "年底", "每天", "每週", "每2天", "每3天", "每兩週", "每月", "每年", ...[...DAYS].map((d) => `每週${d}`), "每週一三五", "每週二四", "平日"];
 }
 
 /** 建議的完整寫法（含 # 或 @），最多 limit 個；tags 是現有的標籤，排前面的先建議 */

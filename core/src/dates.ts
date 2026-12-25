@@ -155,8 +155,8 @@ export function rowDue(due: string, today: string, time: string | null = null, n
 export type GroupKey = "overdue" | "today" | "tomorrow" | "week" | "later" | "none";
 
 export interface Group {
-  /** 期限的分組，或 tag:標籤（依標籤分組時；沒有標籤的是 tag:） */
-  key: GroupKey | `tag:${string}`;
+  /** 期限的分組，或 tag:標籤（依標籤分組時；沒有標籤的是 tag:），其他排法見 grouping.svelte.ts */
+  key: GroupKey | `tag:${string}` | `priority:${string}` | `added:${string}`;
   label: string;
   sub: string;
   tone: "warn" | "accent" | "";

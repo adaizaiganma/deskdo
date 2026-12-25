@@ -1,6 +1,6 @@
 [package]
 name = "deskdo"
-version = "1.0.32"
+version = "1.0.52"
 edition = "2021"
 
 [lib]
@@ -26,6 +26,7 @@ tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
 window-vibrancy = "0.6"
+tauri-winrt-notification = "0.7"
 windows-sys = { version = "0.59", features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",

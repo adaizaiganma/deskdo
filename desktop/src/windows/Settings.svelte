@@ -9,6 +9,8 @@
   import { copyText } from "@deskdo/core/clipboard";
   import { countdown, PairingFlow } from "@deskdo/core/pairing.svelte";
   import { qrPath } from "@deskdo/core/qr";
+  import BackupSettings from "@deskdo/core/ui/BackupSettings.svelte";
+  import ReminderSettings from "@deskdo/core/ui/ReminderSettings.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import type { Connector, Device, UpdateInfo } from "@deskdo/core/types";
 
@@ -24,7 +26,7 @@
     ...(web
       ? []
       : ([
-          [["Ctrl", "1–4"], t("切換主頁、全部、日曆、倒數日", "Go to Home, All, Calendar, Countdowns")],
+          [["Ctrl", "1–5"], t("切換主頁、全部、日曆、倒數日、番茄鐘", "Go to Home, All, Calendar, Countdowns, Focus timer")],
           [["Ctrl", ","], t("設定", "Settings")],
           [["Ctrl", "N"], t("新增待辦", "Add a to-do")],
         ] as [string[], string][])),
@@ -34,6 +36,7 @@
     [["Enter"], t("編輯選到的待辦；編輯標題時收起來", "Edit the selected to-do, or close it from the title")],
     [[t("空白鍵", "Space")], t("完成選到的待辦", "Complete the selected to-do")],
     [["Delete"], t("刪除選到的待辦", "Delete the selected to-do")],
+    [["Ctrl", t("點待辦", "click")], t("在「全部」選取好幾項；再按住 Shift 點，選中間全部", "Select several to-dos in All; then Shift+click to select a range")],
     [["PageUp", "PageDown"], t("日曆換月份", "Change month in the calendar")],
   ]);
 
@@ -292,6 +295,13 @@
     </section>
   {/if}
 
+  {#if p?.configured}
+    <section class="card">
+      <h2>{t("提醒", "Reminders")}</h2>
+      <ReminderSettings />
+    </section>
+  {/if}
+
   <section class="card">
     <h2>{t("外觀", "Appearance")}</h2>
     <div class="toggle-row">
@@ -406,6 +416,13 @@
         </div>
         <button class="ghost" onclick={() => invoke("quit_app")}>{t("結束", "Quit")}</button>
       </div>
+    </section>
+  {/if}
+
+  {#if p?.configured}
+    <section class="card">
+      <h2>{t("備份", "Backup")}</h2>
+      <BackupSettings />
     </section>
   {/if}
 

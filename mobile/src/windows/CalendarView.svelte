@@ -1,7 +1,10 @@
 <script lang="ts">
-  import { t } from "@deskdo/core/i18n.svelte";
+  import { ordinal, t } from "@deskdo/core/i18n.svelte";
+  import { countdowns } from "@deskdo/core/countdowns.svelte";
+  import { countdownsByDay, futureByDay } from "@deskdo/core/calendar";
   import { addMonths, dayDistance, longDate, monthGrid, monthTitle, weekdayHeads } from "@deskdo/core/dates";
   import { onNewDay } from "@deskdo/core/newday.svelte";
+  import { repeatLabel } from "@deskdo/core/repeatlabel";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import Fab from "../components/Fab.svelte";
@@ -41,6 +44,14 @@
       );
     return map;
   });
+
+  /** 重複的待辦之後會再出現的日子：只顯示，完成前一次才真的有 */
+  const future = $derived(futureByDay(store.allOpen, days[0], days[days.length - 1], today));
+  const dayFuture = $derived(future.get(selected) ?? []);
+
+  /** 倒數日用菱形標在日期的右上角 */
+  const marks = $derived(countdownsByDay(countdowns.list, days[0], days[days.length - 1]));
+  const dayMarks = $derived(marks.get(selected) ?? []);
 
   /** 有做完的事的日子：沒有未完成的待辦時，用空心的圓點表示 */
   const doneDays = $derived(new Set(store.done.map((t) => t.due)));
@@ -107,13 +118,14 @@
           class:sel={day === selected}
           class:today={day === today}
           onclick={() => select(day)}
-          aria-label={t(`${longDate(day)}，${items.length} 項待辦`, `${longDate(day)}, ${items.length} to-dos`)}
+          aria-label={[longDate(day), t(`${items.length} 項待辦`, `${items.length} to-dos`), ...(marks.get(day) ?? []).map((c) => c.title)].join(t("，", ", "))}
           aria-pressed={day === selected}
         >
-          <span class="num">{Number(day.slice(8))}</span>
+          <span class="num">{Number(day.slice(8))}{#if marks.has(day)}<i class="mark"></i>{/if}</span>
           <span class="dots">
             {#each items.slice(0, 3) as t (t.id)}<i class={tone(t)}></i>{/each}
-            {#if !items.length && doneDays.has(day)}<i class="done"></i>{/if}
+            {#if items.length < 3 && future.has(day)}<i class="future"></i>{/if}
+            {#if !items.length && !future.has(day) && doneDays.has(day)}<i class="done"></i>{/if}
           </span>
         </button>
       {/each}
@@ -123,6 +135,9 @@
       <h2>{longDate(selected)}</h2>
       <span>{dayDistance(selected, today)}{dayTodos.length ? ` · ${t(`${dayTodos.length} 項`, `${dayTodos.length} to-dos`)}` : ""}</span>
     </div>
+    {#each dayMarks as c (c.id)}
+      <div class="day-mark"><Icon name="hourglass" size={18} />{c.title}{#if c.nth > 0}<small>{t(`${c.nth} 週年`, `${ordinal(c.nth)} anniversary`)}</small>{/if}</div>
+    {/each}
     {#key selected}
       <TodoGroups
         todos={dayTodos}
@@ -133,6 +148,14 @@
         ontoggledone={() => (showDone = !showDone)}
         emptyText={t("這天沒有待辦", "Nothing due this day")}
       />
+      {#if dayFuture.length}
+        <h3>{t("到時候會再出現", "Repeats on this day")}</h3>
+        {#each dayFuture as x (x.id)}
+          <button class="again" onclick={() => ui.openTodo(x.id)}>
+            <Icon name="repeat" size={18} /><span class="clip">{x.title}</span><small>{[x.dueTime, repeatLabel(x.repeat!, x.repeatOn ?? x.due!)].filter(Boolean).join(t("・", " · "))}</small>
+          </button>
+        {/each}
+      {/if}
     {/key}
   </div>
 
@@ -147,7 +170,7 @@
     display: flex;
     flex-direction: column;
   }
-  .today {
+  .today:not(.cell) {
     height: 36px;
     margin-left: 4px;
     padding: 0 14px;
@@ -157,7 +180,7 @@
     font-weight: 500;
     color: var(--accent);
   }
-  .today:disabled {
+  .today:not(.cell):disabled {
     opacity: 0.4;
   }
   .scroll {
@@ -185,7 +208,31 @@
     align-items: center;
     gap: 3px;
   }
+  .mark {
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+    transform: rotate(45deg);
+    background: var(--ok);
+    box-shadow: 0 0 0 2px var(--bg);
+  }
+  .day-mark {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 20px;
+    font-size: 15px;
+    color: var(--accent);
+  }
+  .day-mark small {
+    font-size: 13px;
+    color: var(--sub);
+  }
   .num {
+    position: relative;
     width: 36px;
     height: 36px;
     border-radius: 50%;
@@ -225,6 +272,34 @@
   .dots i.low,
   .dots i.waiting {
     background: var(--faint);
+  }
+  .dots i.future {
+    background: var(--faint);
+    opacity: 0.6;
+  }
+  h3 {
+    margin: 0;
+    padding: 16px 20px 2px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--sub);
+  }
+  .again {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 48px;
+    padding: 0 20px;
+    font-size: 15px;
+    text-align: left;
+    color: var(--sub);
+  }
+  .again small {
+    flex: none;
+    margin-left: auto;
+    font-size: 13px;
+    color: var(--faint);
   }
   .dots i.done {
     background: none;

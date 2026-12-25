@@ -2,7 +2,8 @@
   import { t } from "@deskdo/core/i18n.svelte";
   import { flip } from "svelte/animate";
   import { fly, slide } from "svelte/transition";
-  import { groupByTag, groupDone, groupTodos } from "@deskdo/core/dates";
+  import { groupDone } from "@deskdo/core/dates";
+  import { groupBy, type GroupBy } from "@deskdo/core/grouping.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import Icon from "./Icon.svelte";
@@ -23,12 +24,14 @@
     flat?: boolean;
     /** 已完成的依完成的日子分組（「已完成」頁） */
     byDay?: boolean;
-    /** 未完成的依標籤分組，不傳就是依期限 */
-    byTag?: boolean;
+    /** 未完成的怎麼分組，不傳就是依期限 */
+    by?: GroupBy;
+    /** 可以多選（長按一筆開始）；工具列由外面放 */
+    selectable?: boolean;
   }
-  let { todos, done = null, today, showDone, ontoggledone, doneLimit = 50, emptyText = t("沒有待辦事項", "No to-dos"), flat = false, byDay = false, byTag = false }: Props = $props();
+  let { todos, done = null, today, showDone, ontoggledone, doneLimit = 50, emptyText = t("沒有待辦事項", "No to-dos"), flat = false, byDay = false, by = "due", selectable = false }: Props = $props();
 
-  const groups = $derived(byTag ? groupByTag(todos, store.orderedTags) : groupTodos(todos, today, null, store.now));
+  const groups = $derived(groupBy(by, todos, { today, now: store.now, tags: store.orderedTags }));
   const doneShown = $derived(done ? done.slice(0, doneLimit) : []);
   const doneOpen = $derived(showDone ?? true);
 </script>
@@ -56,7 +59,7 @@
       {/if}
       {#each g.items as t (t.id)}
         <div animate:flip={{ duration: 220 }} in:fly={{ y: -8, duration: 260 }} out:slide={{ duration: 220 }}>
-          <TodoItem todo={t} {today} />
+          <TodoItem todo={t} {today} {selectable} />
         </div>
       {/each}
     </section>

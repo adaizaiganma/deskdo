@@ -4,12 +4,14 @@
   import { fade, slide } from "svelte/transition";
   import { appendCheck, checkItems, checkProgress, continueCheck, toggleCheck } from "@deskdo/core/checklist";
   import { dueChoices, localDate, monthDay, postponeChoices, relativeDue, rowDue } from "@deskdo/core/dates";
-  import { Draft } from "@deskdo/core/draft";
+  import { Draft, draftOf } from "@deskdo/core/draft";
   import { findLinks } from "@deskdo/core/findlinks";
   import { openLink } from "@deskdo/core/open";
   import { parseQuickAdd } from "@deskdo/core/quickadd";
   import type { Repeat } from "@deskdo/core/repeat";
-  import { repeatChoices, repeatHint, repeatLabel } from "@deskdo/core/repeatlabel";
+  import { repeatChoices, repeatHint, repeatLabel, sameKind } from "@deskdo/core/repeatlabel";
+  import RepeatDetail from "@deskdo/core/ui/RepeatDetail.svelte";
+  import { focus } from "@deskdo/core/focus.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo, TodoPatch } from "@deskdo/core/types";
   import Icon from "./Icon.svelte";
@@ -19,7 +21,7 @@
     today: string;
     editing: boolean;
     onedit: (id: string | null) => void;
-    /** 「更早完成的」：沒有同步到這台裝置，只能放回未完成 */
+    /** 「更早完成的」：沒有同步到這台裝置，只能看備註、複製，或放回未完成 */
     old?: boolean;
   }
   let { todo, today, editing, onedit, old = false }: Props = $props();
@@ -51,6 +53,10 @@
   const checked = $derived(todo.done || checking);
   /** 備註裡有檢查清單時，顯示做到第幾項 */
   const progress = $derived(checkProgress(todo.note));
+  /** 清單上直接展開檢查項目，不用打開編輯 */
+  let ticking = $state(false);
+  const items = $derived(progress && !todo.done ? checkItems(todo.note) : []);
+  const upNext = $derived(items.find((c) => !c.done));
   const source = $derived(({ email: t("來自 Gmail", "From Gmail"), claude: t("由 AI 助理新增", "Added by AI assistant"), manual: t("手動新增", "Added manually") } as Record<string, string>)[todo.source] ?? "");
   const created = $derived(localDate(todo.createdAt));
   const next = $derived(todo.done ? undefined : store.nextOf.get(todo.id));
@@ -117,6 +123,9 @@
   /** 正在存的草稿 */
   let saving: Promise<void> | undefined;
 
+  /** 用番茄鐘專注在這一筆上多久了 */
+  const focused = $derived(editing ? focus.minutesOn(todo.id) : 0);
+
   let copying = $state(false);
   /** 複製這一筆，接著編輯新的 */
   async function duplicate() {
@@ -127,9 +136,14 @@
     if (copy && editing) onedit(copy.id);
   }
 
-  function toggle() {
+  async function toggle() {
     if (sending || checking) return;
     if (todo.done) {
+      if (editing) {
+        onedit(null);
+        await tick();
+        await saving;
+      }
       store.reopen(todo);
       return;
     }
@@ -144,8 +158,11 @@
     setTimeout(() => (checking = false), 2000);
   }
 
+  /** 「更早完成的」展開來看備註（不能改） */
+  let reading = $state(false);
+
   /** 標題、備註裡的網址，編輯時列在備註下面可以點 */
-  const links = $derived(editing ? findLinks(`${draftTitle}\n${draftNote}`) : []);
+  const links = $derived(editing ? findLinks(`${draftTitle}\n${draftNote}`) : reading ? findLinks(`${todo.title}\n${todo.note ?? ""}`) : []);
 
   // ---- 備註裡的檢查清單 ----
   const checks = $derived(checkItems(editing ? draftNote : null));
@@ -204,7 +221,16 @@
 
   function openEditor() {
     postponing = false;
-    if (!sending && !todo.done) onedit(todo.id);
+    if (old) reading = !reading;
+    else if (!sending) onedit(todo.id);
+  }
+
+  /** 照這一筆再新增一筆；完成的那筆留著 */
+  async function again() {
+    if (copying) return;
+    copying = true;
+    await store.duplicate({ ...draftOf(todo), due: null, dueTime: null, repeat: null }, true);
+    copying = false;
   }
 
   /** 標籤清單：依資料夾排序，可以搜尋；搜尋的字不是現有標籤時，第一項是「新增」 */
@@ -269,7 +295,7 @@
     if (step.priority === "low" && !store.canUseLow()) return;
     if (step.dueTime && !store.canUseV6("time")) return;
     if ((step.tags?.length ?? 0) > 1 && !store.canUseV6("tags")) return;
-    if (step.repeat && !store.canUseRepeat()) return;
+    if (step.repeat && !store.canUseRepeat(step.repeat)) return;
     const sent = query;
     query = "";
     panel = null;
@@ -315,6 +341,14 @@
     tick().then(() => rowEl?.querySelector<HTMLElement>(".body")?.focus());
   }
 </script>
+
+{#snippet linkList()}
+  <div class="links">
+    {#each links as l (l.url)}
+      <button onclick={() => openLink(l.url)} title={`${t("在瀏覽器打開", "Open in browser")}\n${l.url}`}><Icon name="open" size={12} stroke={1.5} /><span>{l.label}</span></button>
+    {/each}
+  </div>
+{/snippet}
 
 <!-- 鍵盤使用者用 Enter／Esc（標題輸入框）收合，所以點擊收合不需要對應的按鍵處理 -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -373,7 +407,7 @@
             {/if}
             {#each todo.tags as tag (tag)}<span class="mi tagname" title="#{tag}"><span class="clip">#{tag}</span></span>{/each}
             {#if todo.source === "email"}<span class="mi"><Icon name="mail" size={12} stroke={1.5} />Gmail</span>{/if}
-            {#if todo.note && !todo.done}<span class="mi" title={todo.note}><Icon name="note" size={12} stroke={1.5} />{progress ? `${progress.done}/${progress.total}` : t("備註", "Note")}</span>{/if}
+            {#if todo.note && !(progress && !todo.done)}<span class="mi" title={todo.note}><Icon name="note" size={12} stroke={1.5} />{t("備註", "Note")}</span>{/if}
           </span>
         {/if}
       </button>
@@ -388,11 +422,17 @@
         </button>
       {/if}
       {#if todo.done && !old}
-        <!-- 已完成的不能展開編輯，刪除放在這裡 -->
         <button class="del" onclick={() => store.remove(todo)} aria-label={t(`刪除「${todo.title}」`, `Delete "${todo.title}"`)} title={t("刪除", "Delete")}><Icon name="trash" size={14} stroke={1.5} /></button>
       {/if}
     {/if}
   </div>
+  {#if reading}
+    <div class="reading" transition:slide={{ duration: 130 }}>
+      {#if todo.note}<p>{todo.note}</p>{:else}<p class="hint-none">{t("沒有備註", "No note")}</p>{/if}
+      {#if links.length}{@render linkList()}{/if}
+      <button class="pill" onclick={again} disabled={copying}>{t("再做一次（新增一筆一樣的）", "Do it again (add a new copy)")}</button>
+    </div>
+  {/if}
   {#if postponing && !editing}
     <div class="postpone" role="group" aria-label={t("延後到", "Postpone to")} transition:slide={{ duration: 130 }}>
       {#each later as c (c.value)}
@@ -400,6 +440,18 @@
       {/each}
       <button class="pill" onclick={openEditor}>{t("其他日期…", "Other date…")}</button>
     </div>
+  {/if}
+  {#if progress && !todo.done && !editing}
+    <button class="next steps-line" onclick={() => (ticking = !ticking)} aria-expanded={ticking} title={ticking ? t("收起檢查清單", "Hide the checklist") : t("展開檢查清單", "Show the checklist")}>
+      <b>{progress.done}/{progress.total}</b>{upNext ? upNext.text : t("都做完了", "All done")}<span class="chev" class:down={ticking}><Icon name="chevron" size={10} stroke={1.8} /></span>
+    </button>
+    {#if ticking}
+      <div class="checks inline" transition:slide={{ duration: 130 }}>
+        {#each items as c (c.line)}
+          <label class:did={c.done}><input type="checkbox" checked={c.done} disabled={sending} onchange={() => patch({ note: toggleCheck(todo.note ?? "", c.line) })} /><span>{c.text}</span></label>
+        {/each}
+      </div>
+    {/if}
   {/if}
   {#if next && !editing}
     <button class="next" onclick={() => onedit(next.id)} title={t("編輯下一步", "Edit next step")}>
@@ -454,9 +506,11 @@
         </div>
         <div class="field" role="group" aria-label={t("重複", "Repeat")}>
           <span class="ficon"><Icon name="repeat" size={14} stroke={1.5} /></span>
-          {#each repeatChoices() as r (r.value)}
-            <button class="pill" class:on={draftRepeat === r.value} aria-pressed={draftRepeat === r.value} onclick={() => (!r.value || store.canUseRepeat()) && (draftRepeat = r.value)}>{r.label}</button>
+          {#each repeatChoices(draftDue) as r (r.label)}
+            {@const on = sameKind(draftRepeat, r.value)}
+            <button class="pill" class:on aria-pressed={on} onclick={() => !on && (!r.value || store.canUseRepeat(r.value)) && (draftRepeat = r.value)}>{r.label}</button>
           {/each}
+          <RepeatDetail bind:repeat={draftRepeat} />
           {#if draftRepeat}<span class="hint">{repeatHint({ due: draftDue, repeat: draftRepeat }, todo, today)}</span>{/if}
         </div>
       {/if}
@@ -503,6 +557,7 @@
         <button class="pill" class:warn-on={draftHigh} onclick={() => setPriority(draftHigh ? "normal" : "high")}>! {t("高優先", "High priority")}</button>
         <button class="pill" class:on={draftLow} onclick={() => setPriority(draftLow ? "normal" : "low")}>~ {t("低優先", "Low priority")}</button>
       </div>
+      {#if !todo.done}
       <div class="field steps">
         <span class="ficon"><Icon name="link" size={14} stroke={1.5} /></span>
         {#if waitingFor}
@@ -520,6 +575,7 @@
           <Icon name="link" size={12} stroke={1.6} />{t("連接已有待辦", "Link existing to-do")}
         </button>
       </div>
+      {/if}
       {#if panel === "new" || panel === "link"}
         <div class="step-box" transition:slide={{ duration: 150 }}>
           <input
@@ -553,16 +609,13 @@
         </div>
       {/if}
       <textarea class="note" bind:this={noteBox} placeholder={t("備註…", "Note…")} bind:value={draftNote} onkeydown={noteKey} onblur={commit} aria-label={t("備註", "Note")}></textarea>
-      {#if links.length}
-        <div class="links">
-          {#each links as l (l.url)}
-            <button onclick={() => openLink(l.url)} title={`${t("在瀏覽器打開", "Open in browser")}\n${l.url}`}><Icon name="open" size={12} stroke={1.5} /><span>{l.label}</span></button>
-          {/each}
-        </div>
-      {/if}
+      {#if links.length}{@render linkList()}{/if}
       <div class="foot">
         <span>{source}{created ? ` · ${t(`${monthDay(created, today)} 建立`, `Created ${monthDay(created, today)}`)}` : ""}</span>
         <span class="grow"></span>
+        {#if !todo.done}
+          <button class="tbtn" onclick={() => (onedit(null), focus.startWith({ id: todo.id, title: draftTitle.trim() || todo.title }))} title={t("用番茄鐘專注做這一筆", "Start a focus session on this")}><Icon name="timer" size={13} stroke={1.5} />{focused ? t(`專注（已 ${focused} 分鐘）`, `Focus (${focused} min so far)`) : t("專注", "Focus")}</button>
+        {/if}
         <button class="tbtn" onclick={addCheck} title={t("在備註裡加一個可以打勾的項目（- [ ]）", "Add an item you can tick to the note (- [ ])")}><Icon name="plus" size={12} stroke={1.8} />{t("檢查項目", "Checklist item")}</button>
         <button class="tbtn" onclick={duplicate} disabled={copying} title={t("複製成新的一筆", "Make a copy of this to-do")}>{t("複製", "Duplicate")}</button>
         <button class="tbtn danger" onclick={() => store.remove(todo)}><Icon name="trash" size={13} stroke={1.5} />{t("刪除", "Delete")}</button>
@@ -660,9 +713,6 @@
     gap: 3px;
     cursor: pointer;
   }
-  .row.done .body {
-    cursor: default;
-  }
   .title {
     font-size: 14px;
     line-height: 1.45;
@@ -741,6 +791,27 @@
     padding-left: 26px;
     font-size: 12px;
     color: var(--sub);
+  }
+  .reading {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 0 10px 12px 40px;
+  }
+  .reading p {
+    margin: 0;
+    font-size: 12.5px;
+    line-height: 1.55;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--sub);
+  }
+  .reading .pill {
+    background: var(--bg2);
+  }
+  .reading .hint-none {
+    color: var(--faint);
   }
   .postpone {
     display: flex;
@@ -835,6 +906,24 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .steps-line b {
+    margin-right: 6px;
+    font-weight: 500;
+    color: var(--sub);
+    font-variant-numeric: tabular-nums;
+  }
+  .steps-line .chev {
+    display: inline-block;
+    margin-left: 5px;
+    vertical-align: -1px;
+    transition: transform 0.15s;
+  }
+  .steps-line .chev.down {
+    transform: rotate(90deg);
+  }
+  .checks.inline {
+    padding: 0 10px 10px 32px;
   }
   .next:hover {
     color: var(--accent);
@@ -1010,6 +1099,7 @@
   }
   .foot {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 4px;
     font-size: 11.5px;

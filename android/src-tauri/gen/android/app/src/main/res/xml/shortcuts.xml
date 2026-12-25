@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 長按 App 圖示跳出來的捷徑；view 由 Main.svelte 的 openRequested 處理 -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="add"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_add"
+        android:shortcutShortLabel="@string/shortcut_add">
+        <intent
+            android:action="dev.deskdo.app.OPEN"
+            android:targetPackage="dev.deskdo.app"
+            android:targetClass="dev.deskdo.app.ShortcutActivity">
+            <extra
+                android:name="view"
+                android:value="add" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="focus"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_focus"
+        android:shortcutShortLabel="@string/shortcut_focus">
+        <intent
+            android:action="dev.deskdo.app.OPEN"
+            android:targetPackage="dev.deskdo.app"
+            android:targetClass="dev.deskdo.app.ShortcutActivity">
+            <extra
+                android:name="view"
+                android:value="focus" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="calendar"
+        android:enabled="true"
+        android:icon="@drawable/shortcut_calendar"
+        android:shortcutShortLabel="@string/shortcut_calendar">
+        <intent
+            android:action="dev.deskdo.app.OPEN"
+            android:targetPackage="dev.deskdo.app"
+            android:targetClass="dev.deskdo.app.ShortcutActivity">
+            <extra
+                android:name="view"
+                android:value="calendar" />
+        </intent>
+    </shortcut>
+</shortcuts>

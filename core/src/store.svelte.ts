@@ -3,6 +3,7 @@ import { uncheckAll } from "./checklist";
 import { isOverdue, localDate, localTime, localToday, relativeDue } from "./dates";
 import { collator, plural, t } from "./i18n.svelte";
 import type { DraftFields } from "./draft";
+import { isCustom, type Repeat } from "./repeat";
 import { nextDueText } from "./repeatlabel";
 import { toast } from "./toast.svelte";
 import type { Folder, NewTodo, Prefs, Snapshot, Todo, TodoPatch, UpdateInfo } from "./types";
@@ -58,6 +59,8 @@ class Store {
   supportsRepeat = $derived((this.prefs?.cloudVersion ?? 10) >= 10);
   /** 雲端版本 4 起才能儲存資料夾 */
   supportsFolders = $derived((this.prefs?.cloudVersion ?? 4) >= 4);
+  /** 標籤改名、每隔幾天和一週好幾天的重複、倒數日同步（雲端版本 11） */
+  supportsV11 = $derived((this.prefs?.cloudVersion ?? 11) >= 11);
   cloudOutdated = $derived(
     !!this.prefs?.configured && this.prefs.cloudVersion !== null && this.prefs.cloudVersion < this.prefs.latestCloudVersion,
   );
@@ -126,9 +129,10 @@ class Store {
   }
 
   /** 要設成重複前先問；雲端太舊時提示更新並回傳 false */
-  canUseRepeat(): boolean {
-    if (!this.supportsRepeat) toast.error(t("重複的待辦需要先更新雲端：到「設定 → 雲端」按「更新雲端」", "Repeating to-dos need a cloud update: go to Settings → Cloud and press Update cloud"));
-    return this.supportsRepeat;
+  canUseRepeat(repeat: Repeat): boolean {
+    const ok = isCustom(repeat) ? this.supportsV11 : this.supportsRepeat;
+    if (!ok) toast.error(t("重複的待辦需要先更新雲端：到「設定 → 雲端」按「更新雲端」", "Repeating to-dos need a cloud update: go to Settings → Cloud and press Update cloud"));
+    return ok;
   }
 
   /** 從雲端抓最近完成的 limit 筆，不限 30 天；失敗時已經顯示錯誤，回傳 undefined */
@@ -138,6 +142,17 @@ class Store {
 
   setFolders(folders: Folder[]) {
     return this.#call("set_folders", { folders });
+  }
+
+  /** 要用標籤改名前先問；雲端太舊時提示更新並回傳 false */
+  canRenameTags(): boolean {
+    if (!this.supportsV11) toast.error(t("改標籤名稱需要先更新雲端：到「設定 → 雲端」按「更新雲端」", "Renaming tags needs a cloud update: go to Settings → Cloud and press Update cloud"));
+    return this.supportsV11;
+  }
+
+  /** 所有待辦（包含已完成的）和資料夾裡的標籤一起改；to 已經有了就是合併，null 是拿掉。回傳有沒有成功 */
+  async renameTag(from: string, to: string | null): Promise<boolean> {
+    return this.canRenameTags() && this.#ok(() => invoke("rename_tag", { from, to }));
   }
 
   /** 要建立步驟前先問；雲端太舊時提示更新並回傳 false */
@@ -224,18 +239,27 @@ class Store {
       .map((x) => {
         const dueTime = x.dueTime && x.dueTime >= now ? x.dueTime : null;
         // 沒有動到時間就不送：舊版雲端沒有這個欄位
-        const timed = x.dueTime !== dueTime;
-        return {
-          id: x.id,
-          to: { due: today, ...(timed ? { dueTime } : {}) },
-          back: { due: x.due, ...(timed ? { dueTime: x.dueTime } : {}) },
-          same: () => {
-            const cur = this.find(x.id);
-            return cur?.due === today && cur.dueTime === dueTime;
-          },
-        };
+        return { todo: x, patch: { due: today, ...(x.dueTime !== dueTime ? { dueTime } : {}) } };
       });
-    if (!moves.length) return;
+    await this.change(moves, t(`已把 ${moves.length} 項移到今天`, `Moved ${plural(moves.length, "to-do")} to today`));
+  }
+
+  /** 一次改好幾項，可以一次全部復原。沒有要改的跳過；回傳改了幾項 */
+  async change(changes: { todo: Todo; patch: TodoPatch }[], msg: string): Promise<number> {
+    type Key = "title" | "due" | "dueTime" | "tags" | "priority" | "note" | "repeat" | "done";
+    const eq = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+    const moves = changes
+      .filter(({ todo, patch }) => !todo.id.startsWith("tmp-") && Object.entries(patch).some(([k, v]) => !eq(v, todo[k as Key])))
+      .map(({ todo, patch }) => ({
+        id: todo.id,
+        to: patch,
+        back: Object.fromEntries(Object.keys(patch).map((k) => [k, $state.snapshot(todo[k as Key])])) as TodoPatch,
+        same: () => {
+          const cur = this.find(todo.id);
+          return !!cur && Object.entries(patch).every(([k, v]) => eq(v, cur[k as Key]));
+        },
+      }));
+    if (!moves.length) return 0;
     let error = "";
     const send = async (list: { id: string; patch: TodoPatch }[]) => {
       const ok = await Promise.all(list.map(({ id, patch }) => invoke("update_todo", { id, patch }).then(() => true, (e) => ((error = String(e)), false))));
@@ -244,21 +268,21 @@ class Store {
       return ok;
     };
     const moving = send(moves.map((m) => ({ id: m.id, patch: m.to })));
-    toast.show(t(`已把 ${moves.length} 項移到今天`, `Moved ${plural(moves.length, "to-do")} to today`), {
+    toast.show(msg, {
       undo: async () => {
         // 等前面的送完再改回去，順序才不會反過來；失敗的、之後又被改過的不動
         const ok = await moving;
         await send(moves.filter((m, i) => ok[i] && m.same()).map((m) => ({ id: m.id, patch: m.back })));
       },
     });
-    await moving;
+    return (await moving).filter(Boolean).length;
   }
 
   /**
    * 複製成新的一筆（內容是編輯畫面上看到的，包含還沒存的）：備註裡的檢查項目回到沒打勾，前後步驟不跟著複製。
-   * 回傳新的那一筆；沒有成功時已經顯示錯誤
+   * 回傳新的那一筆；沒有成功時已經顯示錯誤。stay：畫面不會跟著切到新的那一筆
    */
-  async duplicate(d: DraftFields): Promise<Todo | undefined> {
+  async duplicate(d: DraftFields, stay = false): Promise<Todo | undefined> {
     const title = d.title.trim();
     if (!title) return;
     const note = uncheckAll(d.note.trim());
@@ -270,7 +294,12 @@ class Store {
       ...(note ? { note } : {}),
       ...(d.due && d.repeat ? { repeat: d.repeat } : {}),
     });
-    if (copy) toast.show(t(`已複製「${title}」，現在編輯的是新的這一筆`, `Copied "${title}". You're editing the new one`));
+    if (copy)
+      toast.show(
+        stay
+          ? t(`已新增「${title}」，在「沒有期限」裡`, `Added "${title}" with no due date`)
+          : t(`已複製「${title}」，現在編輯的是新的這一筆`, `Copied "${title}". You're editing the new one`),
+      );
     return copy;
   }
 
@@ -288,8 +317,13 @@ class Store {
     });
   }
 
+  /** 放回未完成。今天才完成的可以復原；更早的不行，因為再完成一次，完成的日子會變成今天 */
   async reopen(todo: Todo) {
-    if (await this.update(todo.id, { done: false })) toast.show(t(`「${todo.title}」放回未完成了`, `"${todo.title}" is open again`));
+    const undoable = localDate(todo.doneAt) === this.today;
+    if (!(await this.update(todo.id, { done: false }))) return;
+    toast.show(t(`「${todo.title}」放回未完成了`, `"${todo.title}" is open again`), {
+      undo: undoable ? () => void (this.find(todo.id)?.done === false && this.update(todo.id, { done: true })) : undefined,
+    });
   }
 
   /** 刪除；5 秒內可以復原，之後才真的送出 */
@@ -297,6 +331,18 @@ class Store {
     this.#call("delete_todo", { id: todo.id });
     const ends = todo.repeat && !todo.done;
     toast.show(ends ? t(`已刪除「${todo.title}」，之後也不會再重複`, `Deleted "${todo.title}". It won't repeat anymore`) : t(`已刪除「${todo.title}」`, `Deleted "${todo.title}"`), { undo: () => this.#call("undo_delete", { id: todo.id }), undoMs: DELETE_UNDO_MS });
+  }
+
+  /** 一次刪除好幾項，一樣 5 秒內可以全部復原 */
+  removeMany(todos: Todo[]) {
+    const list = todos.filter((x) => !x.id.startsWith("tmp-"));
+    if (!list.length) return;
+    let error = "";
+    Promise.all(list.map((x) => invoke("delete_todo", { id: x.id }).then(() => true, (e) => ((error = String(e)), false)))).then((ok) => {
+      const failed = ok.filter((x) => !x).length;
+      if (failed) toast.error(t(`有 ${failed} 項沒有刪除：${error}`, `${plural(failed, "to-do")} couldn't be deleted: ${error}`));
+    });
+    toast.show(t(`已刪除 ${list.length} 項`, `Deleted ${plural(list.length, "to-do")}`), { undo: () => list.forEach((x) => this.#call("undo_delete", { id: x.id })), undoMs: DELETE_UNDO_MS });
   }
 
   /** 安裝已下載的新版；Deskdo 會關閉，裝完自動重新開啟 */

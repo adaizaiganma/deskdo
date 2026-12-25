@@ -30,7 +30,7 @@ import kotlin.concurrent.thread
 
 /**
  * 主畫面小工具，排版和電腦版的桌面小工具一樣：
- * 上面可以依資料夾、標籤篩選，清單依期限分組，點圓圈直接完成，點標題打開 App。
+ * 上面可以只看今天的、依資料夾或標籤篩選，清單依期限分組，點圓圈直接完成，點標題打開 App。
  * 完成時直接呼叫雲端的 PATCH /api/todos/:id，不需要 App 在執行；App 回到前景時會再同步。
  * App 沒在執行時，自己每 [TICK_MS] 向雲端抓一次清單（見 scheduleTick）。
  * 系統另外每 30 分鐘、重新開機和 App 更新後會叫 onUpdate（deskdo_widget_info.xml），順便把定時重新排好。
@@ -44,7 +44,7 @@ class DeskdoWidget : AppWidgetProvider() {
 
   /** 最後一個小工具被拿掉：不用再定時抓了 */
   override fun onDisabled(context: Context) {
-    alarms(context).cancel(tickIntent(context))
+    if (!Reminders.on(context)) alarms(context).cancel(tickIntent(context))
   }
 
   override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) {
@@ -54,7 +54,7 @@ class DeskdoWidget : AppWidgetProvider() {
   override fun onDeleted(context: Context, ids: IntArray) {
     val e = prefs(context).edit()
     for (id in ids) {
-      e.remove("$id.folder").remove("$id.tag")
+      e.remove("$id.folder").remove("$id.tag").remove("$id.today")
       drawn.remove(id)
     }
     e.apply()
@@ -68,6 +68,7 @@ class DeskdoWidget : AppWidgetProvider() {
         val id = intent.getStringExtra(EXTRA_ID) ?: return
         if (intent.getStringExtra(EXTRA_KIND) == "complete") complete(context, id) else openApp(context, id)
       }
+      ACTION_REFRESH -> refreshNow(context)
       ACTION_FILTER -> {
         val widgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, -1)
         if (widgetId < 0) return
@@ -84,9 +85,35 @@ class DeskdoWidget : AppWidgetProvider() {
     val pending = goAsync()
     thread {
       try {
-        WidgetStore.fetch(context, TICK_FETCH_AGE_MS)
+        if (WidgetStore.fetch(context, TICK_FETCH_AGE_MS)) Reminders.schedule(context)
         refreshChanged(context)
       } finally {
+        pending.finish()
+      }
+    }
+  }
+
+  /** 按了更新：轉圈，抓完重畫；連不上就說一聲 */
+  private fun refreshNow(context: Context) {
+    val manager = AppWidgetManager.getInstance(context)
+    val spin = RemoteViews(context.packageName, R.layout.widget)
+    spin.setViewVisibility(R.id.refresh, View.INVISIBLE)
+    spin.setViewVisibility(R.id.busy, View.VISIBLE)
+    manager.partiallyUpdateAppWidget(manager.getAppWidgetIds(ComponentName(context, DeskdoWidget::class.java)), spin)
+    val pending = goAsync()
+    thread {
+      try {
+        val started = System.currentTimeMillis()
+        val ok = WidgetStore.refresh(context)
+        if (ok) Reminders.schedule(context)
+        else Handler(Looper.getMainLooper()).post {
+          Toast.makeText(context, tr("無法連線，沒有更新", "Offline, not refreshed"), Toast.LENGTH_SHORT).show()
+        }
+        // 太快的話轉圈只閃一下，看不出有沒有按到
+        val wait = REFRESH_SHOW_MS - (System.currentTimeMillis() - started)
+        if (wait > 0) Thread.sleep(wait)
+      } finally {
+        refreshAll(context)
         pending.finish()
       }
     }
@@ -97,7 +124,10 @@ class DeskdoWidget : AppWidgetProvider() {
     val pending = goAsync()
     thread {
       try {
-        if (WidgetStore.fetch(context, minAgeMs)) refreshAll(context)
+        if (WidgetStore.fetch(context, minAgeMs)) {
+          Reminders.schedule(context)
+          refreshAll(context)
+        }
       } finally {
         pending.finish()
       }
@@ -105,6 +135,7 @@ class DeskdoWidget : AppWidgetProvider() {
   }
 
   private fun complete(context: Context, id: String) {
+    Reminders.dismiss(context, id)
     val data = WidgetStore.load(context) ?: return
     if (data.items.find { it.id == id }?.completing != false) return // 不在清單上，或已經在處理
     // 先打勾、把標題劃掉；送出成功後再從清單拿掉（至少停留一下，看得到勾了哪一筆）
@@ -135,7 +166,7 @@ class DeskdoWidget : AppWidgetProvider() {
         WidgetStore.remove(context, id)
         refreshAll(context)
         // 完成的可能是某一步，下一步要接著出現
-        WidgetStore.fetch(context)
+        if (WidgetStore.fetch(context)) Reminders.schedule(context)
       } else {
         WidgetStore.setCompleting(context, id, false)
         Handler(Looper.getMainLooper()).post {
@@ -152,6 +183,7 @@ class DeskdoWidget : AppWidgetProvider() {
     val p = prefs(context)
     var folder = p.getString("$widgetId.folder", null)
     var tag = p.getString("$widgetId.tag", null)
+    val onlyToday = kind == "today" && !p.getBoolean("$widgetId.today", false)
     when (kind) {
       "folder" -> {
         folder = if (folder == value && tag == null) null else value
@@ -167,7 +199,7 @@ class DeskdoWidget : AppWidgetProvider() {
         tag = null
       }
     }
-    p.edit().putString("$widgetId.folder", folder).putString("$widgetId.tag", tag).apply()
+    p.edit().putString("$widgetId.folder", folder).putString("$widgetId.tag", tag).putBoolean("$widgetId.today", onlyToday).apply()
   }
 
   /** 清單裡的一列：分組標題或一筆待辦 */
@@ -206,15 +238,19 @@ class DeskdoWidget : AppWidgetProvider() {
     val subChips: List<Chip>,
     val rows: List<Row>,
     val empty: String,
+    /** 按「＋」時預設的標籤、要不要放在今天 */
+    val addTag: String?,
+    val addToday: Boolean,
   ) {
     /** 畫出來的內容；一樣的話就不用重畫（now 只影響是否逾期，已經反映在 rows 裡） */
-    val content: List<Any> get() = listOf(today, openCount, overdue, chips, subChips, rows, empty)
+    val content: List<Any> get() = listOf(today, openCount, overdue, chips, subChips, rows, empty, addTag ?: "", addToday)
   }
 
   companion object {
     private const val ACTION_TICK = "dev.deskdo.app.WIDGET_TICK"
     const val ACTION_ITEM = "dev.deskdo.app.WIDGET_ITEM"
     const val ACTION_FILTER = "dev.deskdo.app.WIDGET_FILTER"
+    const val ACTION_REFRESH = "dev.deskdo.app.WIDGET_REFRESH"
     const val EXTRA_ID = "id"
     const val EXTRA_KIND = "kind"
     const val EXTRA_VALUE = "value"
@@ -222,11 +258,17 @@ class DeskdoWidget : AppWidgetProvider() {
     /** 打勾後至少停留多久才從清單拿掉 */
     private const val COMPLETE_SHOW_MS = 650L
 
+    /** 按了更新至少轉多久 */
+    private const val REFRESH_SHOW_MS = 500L
+
     /** 點篩選時，資料比這個舊才向雲端抓 */
     private const val FILTER_FETCH_AGE_MS = 60_000L
 
     /** 多久自己抓一次；系統會把鬧鐘合併，實際上大約 5 到 9 分鐘 */
     private const val TICK_MS = 5 * 60_000L
+
+    /** 主畫面沒有小工具、只是要提醒時，不用那麼常抓 */
+    private const val TICK_REMIND_MS = 15 * 60_000L
 
     /** 定時抓的時候，這麼久以內拿過新資料（例如 App 開著）就不抓 */
     private const val TICK_FETCH_AGE_MS = 60_000L
@@ -246,12 +288,17 @@ class DeskdoWidget : AppWidgetProvider() {
      * 排好定時更新；已經排過的會換成新的。
      * 用不會吵醒手機的鬧鐘（ELAPSED_REALTIME）：手機休眠時不跑、不耗電，醒來時過期的那次會馬上補跑。
      * 重新開機、強制停止後鬧鐘會不見，所以 onUpdate 和 App 交資料過來時都會再排一次。
+     * 沒有小工具但開了到期提醒時也要抓，別的裝置新加的待辦才提醒得到。
      */
     fun scheduleTick(context: Context) {
       val ids = AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, DeskdoWidget::class.java))
-      if (ids.isEmpty()) return
+      if (ids.isEmpty() && !Reminders.on(context)) {
+        alarms(context).cancel(tickIntent(context))
+        return
+      }
+      val every = if (ids.isEmpty()) TICK_REMIND_MS else TICK_MS
       alarms(context).setInexactRepeating(
-        AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + TICK_MS, TICK_MS, tickIntent(context),
+        AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + every, every, tickIntent(context),
       )
     }
 
@@ -282,6 +329,7 @@ class DeskdoWidget : AppWidgetProvider() {
 
     /** 打開 App 並展開這一筆（App 前端回到前景時透過 WidgetPlugin.takeOpen 拿） */
     private fun openApp(context: Context, todoId: String) {
+      OpenRequest.clear()
       OpenRequest.todo = todoId
       context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
@@ -292,11 +340,23 @@ class DeskdoWidget : AppWidgetProvider() {
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
       )
 
+    /** 「＋」：打開 App 的新增面板，帶上目前篩選的標籤或今天 */
+    private fun addIntent(context: Context, widgetId: Int, m: Model): PendingIntent =
+      PendingIntent.getActivity(
+        context, widgetId,
+        Intent(context, MainActivity::class.java).setAction(MainActivity.ACTION_OPEN)
+          .setData(Uri.parse("deskdo-widget://$widgetId/add"))
+          .putExtra(MainActivity.EXTRA_VIEW, "add")
+          .putExtra(MainActivity.EXTRA_TAG, m.addTag)
+          .putExtra(MainActivity.EXTRA_TODAY, m.addToday),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
     /** 依這個小工具的篩選，算出要顯示的內容（規則和電腦版的 Widget.svelte 一樣） */
     fun model(context: Context, widgetId: Int, data: WidgetStore.Data?): Model {
       val today = today(data)
       if (data == null || !data.configured) {
-        return Model(today, "", 0, 0, emptyList(), emptyList(), emptyList(), tr("打開 Deskdo 完成設定", "Open Deskdo to finish setup"))
+        return Model(today, "", 0, 0, emptyList(), emptyList(), emptyList(), tr("打開 Deskdo 完成設定", "Open Deskdo to finish setup"), null, false)
       }
       val all = data.items
       val ids = all.map { it.id }.toHashSet()
@@ -317,8 +377,15 @@ class DeskdoWidget : AppWidgetProvider() {
       val pool = current?.tags ?: loose
       val tag = p.getString("$widgetId.tag", null)?.takeIf { it in pool }
 
+      // 今天到期和逾期的
+      val dueNow = open.filter { it.due != null && it.due <= today }
+      val onlyToday = p.getBoolean("$widgetId.today", false) && current == null && tag == null
+
       val chips = buildList {
-        add(Chip("all", null, tr("全部", "All"), open.size, on = current == null && tag == null))
+        add(Chip("all", null, tr("全部", "All"), open.size, on = current == null && tag == null && !onlyToday))
+        if (onlyToday || dueNow.isNotEmpty() || groups.isNotEmpty() || loose.isNotEmpty()) {
+          add(Chip("today", null, tr("今天", "Today"), dueNow.size, on = onlyToday))
+        }
         for (g in groups) {
           // 有好幾個標籤在同一個資料夾的待辦只算一次
           val n = all.count { t -> t.tags.any { it in g.tags } }
@@ -334,6 +401,7 @@ class DeskdoWidget : AppWidgetProvider() {
       val shown = when {
         tag != null -> all.filter { tag in it.tags }
         current != null -> all.filter { t -> t.tags.any { it in current.tags } }
+        onlyToday -> dueNow
         else -> open
       }
       val now = SimpleDateFormat("HH:mm", Locale.US).format(Date())
@@ -341,10 +409,11 @@ class DeskdoWidget : AppWidgetProvider() {
       val empty = when {
         tag != null -> tr("這個標籤沒有待辦", "No to-dos with this tag")
         current != null -> tr("這個資料夾沒有待辦", "No to-dos in this folder")
+        onlyToday -> tr("今天的事都做完了", "Nothing left for today")
         else -> tr("沒有待辦事項\n享受一下空白吧", "No to-dos\nEnjoy the empty space")
       }
       val overdue = open.count { isOverdue(it, today, now) }
-      return Model(today, now, open.size, overdue, chips, subChips, rows, empty)
+      return Model(today, now, open.size, overdue, chips, subChips, rows, empty, tag, onlyToday)
     }
 
     /** App 交來的「今天」可能是好幾天前的（App 很久沒開），這時以手機的日期為準 */
@@ -388,6 +457,19 @@ class DeskdoWidget : AppWidgetProvider() {
       } else {
         views.setViewVisibility(R.id.overdue, View.GONE)
       }
+
+      val ready = data?.configured == true
+      views.setViewVisibility(R.id.refresh, if (ready) View.VISIBLE else View.GONE)
+      views.setViewVisibility(R.id.busy, View.GONE)
+      views.setViewVisibility(R.id.add, if (ready) View.VISIBLE else View.GONE)
+      views.setOnClickPendingIntent(
+        R.id.refresh,
+        PendingIntent.getBroadcast(
+          context, 0, Intent(context, DeskdoWidget::class.java).setAction(ACTION_REFRESH),
+          PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        ),
+      )
+      views.setOnClickPendingIntent(R.id.add, addIntent(context, widgetId, m))
 
       // 只有「全部」時不顯示篩選列
       fillChips(context, views, R.id.chips, widgetId, if (m.chips.size > 1) m.chips else emptyList(), 0, maxRows = 3)

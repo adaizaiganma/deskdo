@@ -3,6 +3,7 @@
   import { onDestroy } from "svelte";
   import { Dish, folderRadius, type FolderView, type Layout, type TagView } from "@deskdo/core/bubbles";
   import { store } from "@deskdo/core/store.svelte";
+  import { cleanTag } from "@deskdo/core/tags";
   import { toast } from "@deskdo/core/toast.svelte";
   import type { Folder } from "@deskdo/core/types";
   import Icon from "../components/Icon.svelte";
@@ -190,11 +191,42 @@
     if (save([...folders, { name, tags: [] }])) renaming = name;
   }
 
+  const exists = (tag: string) => used.has(tag) || store.folderOf.has(tag) || extraLoose.includes(tag);
+
+  /** 改名；已經有這個標籤時先問要不要合併 */
+  function renameTag(from: string, raw: string, at: Adding) {
+    const to = cleanTag(raw);
+    if (!to || to === from) return;
+    if (exists(to)) menu = { kind: "merge", id: from, to, lx: at.lx, ly: at.ly, wx: at.wx, wy: at.wy };
+    else changeTag(from, to);
+  }
+
+  async function changeTag(from: string, to: string | null) {
+    const merged = to !== null && exists(to);
+    // 只存在這台裝置、還沒有人用的標籤
+    if (extraLoose.includes(from)) {
+      if (to && !merged) dish.renameTag(from, to);
+      setExtras(extras.flatMap((t) => (t === from ? (to && !merged ? [to] : []) : [t])));
+      return;
+    }
+    if (!store.canRenameTags()) return;
+    if (to && !merged) dish.renameTag(from, to);
+    if (!(await store.renameTag(from, to))) return;
+    if (to === null) toast.show(tr(`已從所有待辦拿掉 #${from}`, `Removed #${from} from every to-do`));
+    else if (merged) toast.show(tr(`#${from} 已併進 #${to}`, `Merged #${from} into #${to}`));
+    else
+      toast.show(tr(`#${from} 已改名為 #${to}`, `Renamed #${from} to #${to}`), {
+        undo: () => {
+          dish.renameTag(to, from);
+          store.renameTag(to, from);
+        },
+      });
+  }
+
   function createTag(raw: string, at: Adding) {
-    const tag = raw.trim().replace(/^[#＃]+/, "").trim();
+    const tag = cleanTag(raw);
     if (!tag) return;
-    const exists = used.has(tag) || store.folderOf.has(tag) || extraLoose.includes(tag);
-    if (exists) {
+    if (exists(tag)) {
       // 已經有這個標籤：放到指定的資料夾就好
       if (at.folder && store.folderOf.get(tag) !== at.folder) drop(tag, at.folder);
       else toast.show(tr(`已經有 #${tag} 了`, `#${tag} already exists`));
@@ -303,9 +335,11 @@
 
   // ---------- 右鍵選單 ----------
 
-  type MenuKind = "empty" | "folder" | "tag";
-  let menu = $state<{ kind: MenuKind; id: string; lx: number; ly: number; wx: number; wy: number } | null>(null);
-  type Adding = { lx: number; ly: number; wx: number; wy: number; folder: string | null };
+  /** merge、untag：合併、拿掉之前再問一次（沒辦法復原） */
+  type MenuKind = "empty" | "folder" | "tag" | "merge" | "untag";
+  let menu = $state<{ kind: MenuKind; id: string; to?: string; lx: number; ly: number; wx: number; wy: number } | null>(null);
+  /** rename：不是新增，是幫這個標籤改名 */
+  type Adding = { lx: number; ly: number; wx: number; wy: number; folder: string | null; rename?: string };
   let adding = $state<Adding | null>(null);
   let renaming = $state<string | null>(null);
 
@@ -322,9 +356,9 @@
     openMenu(e, kind, id);
   }
 
-  function startAdding(folder: string | null) {
+  function startAdding(folder: string | null, rename?: string) {
     if (!menu) return;
-    adding = { lx: menu.lx, ly: menu.ly, wx: menu.wx, wy: menu.wy, folder };
+    adding = { lx: menu.lx, ly: menu.ly, wx: menu.wx, wy: menu.wy, folder, rename };
     menu = null;
   }
 
@@ -493,11 +527,13 @@
           onsubmit={(e) => {
             e.preventDefault();
             const input = e.currentTarget.querySelector("input")!;
-            createTag(input.value, at);
+            if (at.rename) renameTag(at.rename, input.value, at);
+            else createTag(input.value, at);
             adding = null;
           }}
         >
           <input
+            value={at.rename ?? ""}
             placeholder={at.folder ? tr(`放進「${at.folder}」的標籤`, `Tag in "${at.folder}"`) : tr("新標籤名稱", "New tag name")}
             maxlength="40"
             aria-label={tr("新標籤名稱", "New tag name")}
@@ -521,15 +557,29 @@
             <button role="menuitem" onclick={() => act(() => (renaming = m.id))}>{tr("重新命名", "Rename")}</button>
             <button role="menuitem" class="danger" onclick={() => act(() => remove(m.id))}>{tr("刪除資料夾", "Delete folder")}</button>
           </div>
+        {:else if m.kind === "merge" || m.kind === "untag"}
+          <div class="menu" style={clampMenu(m, 5)} role="menu">
+            <p class="mnote">
+              {m.to
+                ? tr(`已經有 #${m.to} 了。把所有 #${m.id} 的待辦改成 #${m.to}？合併後沒辦法分開。`, `#${m.to} already exists. Move every #${m.id} to-do to #${m.to}? This can't be undone.`)
+                : tr(`從所有待辦拿掉 #${m.id}？待辦會留著，但沒辦法復原。`, `Remove #${m.id} from every to-do? The to-dos stay, but this can't be undone.`)}
+            </p>
+            <button role="menuitem" class="danger" onclick={() => act(() => changeTag(m.id, m.to ?? null))}>{m.to ? tr("合併", "Merge") : tr("拿掉", "Remove")}</button>
+            <button role="menuitem" onclick={() => (menu = null)}>{tr("取消", "Cancel")}</button>
+          </div>
         {:else}
           {@const cur = tagFolder(m.id)}
-          <div class="menu" style={clampMenu(m, folders.length + 2)} role="menu">
+          <div class="menu" style={clampMenu(m, folders.length + 4)} role="menu">
             <div class="mhead clip">#{m.id}</div>
             {#each folders as f (f.name)}
               <button role="menuitem" disabled={cur === f.name} onclick={() => act(() => drop(m.id, f.name))}>
                 <span class="clip">{tr(`放進「${f.name}」`, `Move to "${f.name}"`)}</span>{#if cur === f.name}<span class="check">✓</span>{/if}
               </button>
             {/each}
+            <button role="menuitem" onclick={() => startAdding(null, m.id)}>{tr("重新命名", "Rename")}</button>
+            {#if used.has(m.id)}
+              <button role="menuitem" class="danger" onclick={() => (menu = { ...m, kind: "untag" })}>{tr("從所有待辦拿掉", "Remove from every to-do")}</button>
+            {/if}
             {#if cur}
               <button role="menuitem" onclick={() => act(() => drop(m.id, null))}>{tr("移出資料夾", "Take out of folder")}</button>
             {:else if extraLoose.includes(m.id)}

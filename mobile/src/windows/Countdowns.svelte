@@ -11,7 +11,7 @@
   import Sheet from "../components/Sheet.svelte";
   import TopBar from "../components/TopBar.svelte";
 
-  /** 倒數日（只存在這台裝置）和日期計算 */
+  /** 倒數日和日期計算 */
   let { today, onmenu }: { today: string; onmenu: () => void } = $props();
 
   const items = $derived(
@@ -160,7 +160,7 @@
           </div>
         {/each}
       </div>
-      <p class="note"><Icon name="pin" size={16} />{t("釘選的倒數日會顯示在主頁 · 只存在這台裝置", "Pinned countdowns show on home · stored on this device only")}</p>
+      <p class="note"><Icon name="pin" size={16} />{store.supportsV11 ? t("釘選的倒數日會顯示在主頁", "Pinned countdowns show on home") : t("釘選的倒數日會顯示在主頁 · 更新雲端後會和其他裝置同步", "Pinned countdowns show on home · update your cloud to sync them")}</p>
     {:else}
       <p class="empty">{t("還沒有倒數日。按右下角的「新增倒數」，例如考試、生日、紀念日。", "No countdowns yet. Tap New countdown at the bottom right, for an exam, a birthday or an anniversary.")}</p>
     {/if}
