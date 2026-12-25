@@ -16,6 +16,7 @@ const SIZE: u32 = 32;
 
 pub struct TrayItems {
     open: MenuItem<Wry>,
+    add: MenuItem<Wry>,
     sync: MenuItem<Wry>,
     settings: MenuItem<Wry>,
     quit: MenuItem<Wry>,
@@ -34,6 +35,7 @@ fn open_label() -> String {
 
 pub fn create(app: &AppHandle, show_widget: bool, autostart: bool) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", open_label(), true, None::<&str>)?;
+    let add = MenuItem::with_id(app, "add", tr("新增待辦…", "Add a to-do…"), true, None::<&str>)?;
     let widget = CheckMenuItem::with_id(app, "widget", tr("桌面小工具", "Desktop widget"), true, show_widget, None::<&str>)?;
     let sync = MenuItem::with_id(app, "sync", tr("立即同步", "Sync now"), true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", tr("設定…", "Settings…"), true, None::<&str>)?;
@@ -44,6 +46,7 @@ pub fn create(app: &AppHandle, show_widget: bool, autostart: bool) -> tauri::Res
         app,
         &[
             &open,
+            &add,
             &PredefinedMenuItem::separator(app)?,
             &widget,
             &sync,
@@ -63,6 +66,7 @@ pub fn create(app: &AppHandle, show_widget: bool, autostart: bool) -> tauri::Res
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| match e.id().as_ref() {
             "open" => windows::show_main(app, None),
+            "add" => windows::show_main(app, Some("add")),
             "widget" => {
                 let visible = app.state::<TrayItems>().widget.is_checked().unwrap_or(true);
                 windows::set_widget_visible(app.clone(), visible);
@@ -90,6 +94,7 @@ pub fn create(app: &AppHandle, show_widget: bool, autostart: bool) -> tauri::Res
     }
     app.manage(TrayItems {
         open,
+        add,
         sync,
         settings,
         quit,
@@ -106,6 +111,7 @@ pub fn create(app: &AppHandle, show_widget: bool, autostart: bool) -> tauri::Res
 pub fn relabel(app: &AppHandle) {
     let Some(items) = app.try_state::<TrayItems>() else { return };
     let _ = items.open.set_text(open_label());
+    let _ = items.add.set_text(tr("新增待辦…", "Add a to-do…"));
     let _ = items.widget.set_text(tr("桌面小工具", "Desktop widget"));
     let _ = items.sync.set_text(tr("立即同步", "Sync now"));
     let _ = items.settings.set_text(tr("設定…", "Settings…"));
@@ -141,30 +147,28 @@ pub fn update(app: &AppHandle, snap: &Snapshot) {
     let Some(tray) = app.tray_by_id(TRAY_ID) else { return };
     let Some(items) = app.try_state::<TrayItems>() else { return };
     *items.last.lock().unwrap() = Some(snap.clone());
-    let today = snap.today.as_str();
-    // 前一步還沒完成的步驟還不能做，不算進去
-    let open_ids: std::collections::HashSet<&str> = snap.todos.iter().filter(|t| !t.done).map(|t| t.id.as_str()).collect();
-    let open: Vec<_> = snap
-        .todos
-        .iter()
-        .filter(|t| !t.done && !t.after_id.as_deref().is_some_and(|p| open_ids.contains(p)))
-        .collect();
-    let overdue = open.iter().filter(|t| t.due.as_deref().is_some_and(|d| d < today)).count() as u32;
-    let due_today = open.iter().filter(|t| t.due.as_deref() == Some(today)).count() as u32;
+    let counts = snap.due_counts();
+    let (overdue, due_today) = (counts.overdue, counts.today);
 
-    let badge = Some((overdue + due_today, overdue > 0));
+    let badge = Some(((overdue + due_today) as u32, overdue > 0));
     let mut last = items.badge.lock().unwrap();
     if *last != badge {
         *last = badge;
         let _ = tray.set_icon(Some(render(badge)));
     }
 
-    let mut tip = trf!("{}：{} 項未完成", "{}: {} open", app_title(), open.len());
+    let mut tip = trf!("{}：{} 項未完成", "{}: {} open", app_title(), counts.open);
     if due_today > 0 {
         tip += &trf!("\n今天到期 {due_today} 項", "\n{due_today} due today");
     }
     if overdue > 0 {
         tip += &trf!("\n逾期 {overdue} 項", "\n{overdue} overdue");
+    }
+    if let Some((time, title)) = &counts.next {
+        // Windows 的提示文字最長 127 個字，標題太長就截斷
+        let short: String = title.chars().take(24).collect();
+        let more = if short.len() < title.len() { "…" } else { "" };
+        tip += &trf!("\n接下來 {time} {short}{more}", "\nNext: {time} {short}{more}");
     }
     match snap.status {
         "offline" => tip += tr("\n（離線）", "\n(offline)"),

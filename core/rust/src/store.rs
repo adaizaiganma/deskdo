@@ -98,6 +98,44 @@ pub struct Snapshot {
     pub last_sync: Option<String>,
 }
 
+/// 系統匣要顯示的數字
+#[derive(Debug, Default, PartialEq)]
+pub struct DueCounts {
+    pub open: usize,
+    /// 今天到期、還沒過期的
+    pub today: usize,
+    pub overdue: usize,
+    /// 今天接下來有時間的那一筆
+    pub next: Option<(String, String)>,
+}
+
+impl Snapshot {
+    /// 現在的時間 HH:MM 由本機決定
+    pub fn due_counts(&self) -> DueCounts {
+        self.due_counts_at(&chrono::Local::now().format("%H:%M").to_string())
+    }
+
+    /// 和介面的算法一樣：今天到期而且時間已經過了的算逾期；前一步還沒完成的步驟還不能做，不算進去
+    fn due_counts_at(&self, now: &str) -> DueCounts {
+        let open_ids: HashSet<&str> = self.todos.iter().filter(|t| !t.done).map(|t| t.id.as_str()).collect();
+        let mut c = DueCounts::default();
+        for t in self.todos.iter().filter(|t| !t.done && !t.after_id.as_deref().is_some_and(|p| open_ids.contains(p))) {
+            c.open += 1;
+            let Some(due) = t.due.as_deref() else { continue };
+            let time = t.due_time.as_deref();
+            if due < self.today.as_str() || (due == self.today && time.is_some_and(|x| x < now)) {
+                c.overdue += 1;
+            } else if due == self.today {
+                c.today += 1;
+                if let Some(time) = time.filter(|x| c.next.as_ref().is_none_or(|(n, _)| *x < n.as_str())) {
+                    c.next = Some((time.into(), t.title.clone()));
+                }
+            }
+        }
+        c
+    }
+}
+
 pub struct Inner {
     todos: Vec<Todo>,
     folders: Vec<Folder>,
@@ -688,6 +726,25 @@ mod tests {
         assert_eq!(t.tags, ["微積分"]);
         assert_eq!(t.tag.as_deref(), Some("微積分"));
         assert_eq!(t.due_time, None);
+    }
+
+    #[test]
+    fn a_time_that_has_passed_today_counts_as_overdue() {
+        let mut g = Inner::new(Cache::default());
+        g.todos = vec![
+            todo(json!({ "id": "a", "due": "2030-01-09" })),
+            todo(json!({ "id": "b", "due": "2030-01-10", "dueTime": "09:00" })),
+            todo(json!({ "id": "c", "title": "開會", "due": "2030-01-10", "dueTime": "14:00" })),
+            todo(json!({ "id": "d", "title": "晚餐", "due": "2030-01-10", "dueTime": "18:00" })),
+            todo(json!({ "id": "e", "due": "2030-01-10" })),
+            todo(json!({ "id": "f", "due": "2030-01-10", "afterId": "e" })),
+            todo(json!({ "id": "g" })),
+            todo(json!({ "id": "h", "due": "2030-01-01", "done": true })),
+        ];
+        let mut snap = g.snapshot();
+        snap.today = "2030-01-10".into();
+        let want = DueCounts { open: 6, today: 3, overdue: 2, next: Some(("14:00".into(), "開會".into())) };
+        assert_eq!(snap.due_counts_at("12:00"), want);
     }
 
     #[test]

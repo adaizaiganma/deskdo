@@ -230,14 +230,20 @@
     expanded = false;
   }
 
+  /** 到有快速新增的頁面，把游標放進輸入框 */
+  async function focusAdd() {
+    if (view === "settings" || view === "folders" || view === "countdown") go("home");
+    else if (doneOnly) allFilter = "open";
+    await tick();
+    quickAdd?.focus();
+  }
+
   function onKey(e: KeyboardEvent) {
     if (e.key === "Escape" && expanded) {
       expanded = false;
     } else if (e.ctrlKey && e.key.toLowerCase() === "n") {
       e.preventDefault();
-      if (view === "settings" || view === "folders" || view === "countdown") go("home");
-      else if (doneOnly) allFilter = "open";
-      queueMicrotask(() => quickAdd?.focus());
+      focusAdd();
     } else if (e.ctrlKey && e.key.toLowerCase() === "f") {
       e.preventDefault();
       openSearch();
@@ -249,7 +255,8 @@
     if (web) return;
     // 還沒設定時直接打開主視窗顯示設定精靈
     if (store.prefs && !store.prefs.configured) invoke("open_main", { view: null });
-    const off = listen<View>("navigate", go);
+    // 從系統匣、桌面小工具打開某一頁；add 是系統匣的「新增待辦」
+    const off = listen<View | "add">("navigate", (v) => (v === "add" ? focusAdd() : go(v)));
     return () => {
       off.then((f) => f());
     };
