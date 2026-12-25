@@ -130,11 +130,9 @@
     reminderSettings.drive(false);
     // 下面兩個都是 Android App 才有的（通知列、主畫面小工具）
     if (store.prefs?.web) return;
-    const off = listen<string>("navigate", (v) => {
-      if (v === "home" || v === "all" || v === "calendar" || v === "countdown") goTab(v);
-      else goPage(v);
-    });
-    // 從主畫面小工具、通知打開 App 時，打開那一筆的詳情或那一頁。剛啟動時資料可能還沒載入，等找到為止
+    const go = (v: string) => (v === "home" || v === "all" || v === "calendar" || v === "countdown" ? goTab(v) : goPage(v));
+    const off = listen<string>("navigate", go);
+    // 從主畫面小工具、通知、捷徑打開 App 時，打開那一筆的詳情或那一頁。剛啟動時資料可能還沒載入，等找到為止
     const openRequested = async () => {
       const r = await invoke<{ id: string | null; view: string | null; tag: string | null; today: boolean; subject: string | null; text: string | null } | null>("take_open");
       if (!r || wizard) return;
@@ -143,8 +141,7 @@
         if (r.subject || r.text) takeShared(r.subject, r.text);
         ui.add({ tag: r.tag, due: r.today ? store.today : null });
       }
-      else if (r.view === "home") goTab("home");
-      else if (r.view) goPage(r.view);
+      else if (r.view) go(r.view);
     };
     openRequested();
     addEventListener("deskdo-open", openRequested);

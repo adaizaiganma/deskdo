@@ -7,8 +7,12 @@
     <string name="widget_add">新增待辦</string>
     <string name="widget_high">高優先</string>
     <string name="share_label">加到待辦</string>
+    <string name="shortcut_add">新增待辦</string>
+    <string name="shortcut_focus">番茄鐘</string>
+    <string name="shortcut_calendar">日曆</string>
     <string name="widget_low">低優先</string>
     <string name="widget_note">備註</string>
+    <color name="shortcut_bg">#FFDCE5FA</color>
     <color name="widget_bg">#BFFFFFFF</color>
     <color name="widget_text">#FF1E2126</color>
     <color name="widget_sub">#FF5F656E</color>

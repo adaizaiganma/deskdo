@@ -8,6 +8,9 @@
     <string name="widget_add">Add a to-do</string>
     <string name="widget_high">High</string>
     <string name="share_label">Add to-do</string>
+    <string name="shortcut_add">Add a to-do</string>
+    <string name="shortcut_focus">Focus timer</string>
+    <string name="shortcut_calendar">Calendar</string>
     <string name="widget_low">Low</string>
     <string name="widget_note">Note</string>
 </resources>

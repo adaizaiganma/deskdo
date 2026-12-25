@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 8 起用 adaptive icon，不然啟動器會把整張圖縮小放進白色圓圈 -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/shortcut_bg" />
+    <foreground android:drawable="@drawable/shortcut_calendar_fg" />
+</adaptive-icon>

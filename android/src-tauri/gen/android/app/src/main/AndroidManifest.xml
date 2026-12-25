@@ -27,6 +27,9 @@
                 <!-- AndroidTV support -->
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
             <!-- 從別的 App 分享文字、網址過來：新增待辦 -->
             <intent-filter android:label="@string/share_label">
                 <action android:name="android.intent.action.SEND" />
@@ -41,6 +44,15 @@
                 <data android:scheme="deskdo" />
             </intent-filter>
         </activity>
+
+        <!-- 長按 App 圖示的捷徑（res/xml/shortcuts.xml） -->
+        <activity
+            android:name=".ShortcutActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
 
         <!-- 主畫面小工具（DeskdoWidget.kt） -->
         <receiver

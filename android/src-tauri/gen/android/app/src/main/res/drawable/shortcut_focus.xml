@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 長按 App 圖示的捷徑，和 App 的 Icon.svelte 同一個圖示 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="32"
+    android:viewportHeight="32">
+    <path
+        android:fillColor="#FFDCE5FA"
+        android:pathData="M16 0a16 16 0 1 0 0 32a16 16 0 1 0 0 -32" />
+    <group
+        android:translateX="8"
+        android:translateY="8">
+        <path
+            android:pathData="M8 14A5.5 5.5 0 1 0 8 3a5.5 5.5 0 0 0 0 11zM8 5.8v2.9l1.8 1.2M6.3 1.4h3.4"
+            android:strokeColor="#FF2563EB"
+            android:strokeWidth="1.4"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>
