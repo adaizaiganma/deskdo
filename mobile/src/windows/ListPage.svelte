@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
   import { untrack, type Snippet } from "svelte";
+  import type { GroupBy } from "@deskdo/core/grouping.svelte";
   import { copyList } from "@deskdo/core/listtext";
   import { selection } from "@deskdo/core/select.svelte";
   import SelectBar from "@deskdo/core/ui/SelectBar.svelte";
@@ -35,7 +36,7 @@
     doneLimit?: number;
     /** 已完成的依完成的日子分組 */
     byDay?: boolean;
-    byTag?: boolean;
+    by?: GroupBy;
     emptyText: string;
     today: string;
     fab?: { label?: string; onclick: () => void } | null;
@@ -57,7 +58,7 @@
     ontoggledone,
     doneLimit,
     byDay = false,
-    byTag = false,
+    by = "due",
     emptyText,
     today,
     fab = null,
@@ -86,7 +87,7 @@
     {#if sub}<p class="sub">{sub}</p>{/if}
     {#if byDay && done}<DoneStats {done} {today} />{/if}
     {#key listKey}
-      <TodoGroups {todos} {done} {today} {showDone} {ontoggledone} {doneLimit} {byDay} {byTag} {emptyText} selectable />
+      <TodoGroups {todos} {done} {today} {showDone} {ontoggledone} {doneLimit} {byDay} {by} {emptyText} selectable />
     {/key}
     {#if todos.length && !selection.on}
       <button class="copy" onclick={() => selection.start()}><Icon name="check" size={16} />{t("選取好幾項（也可以長按）", "Select several (or long-press)")}</button>

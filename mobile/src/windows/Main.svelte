@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import { focus } from "@deskdo/core/focus.svelte";
   import FocusTimer from "@deskdo/core/ui/FocusTimer.svelte";
+  import { GROUP_BY, groupByLabel, grouping, type GroupBy } from "@deskdo/core/grouping.svelte";
   import { reminderSettings } from "@deskdo/core/reminders.svelte";
   import { searcher } from "@deskdo/core/search";
   import { store } from "@deskdo/core/store.svelte";
@@ -56,22 +57,6 @@
   // 按返回：先關子頁面，再從其他分頁回到主頁，最後才離開 App
   closeOnBack("page", () => !!page, () => (page = null));
   closeOnBack("tab", () => tab !== "home", () => (tab = "home"));
-
-  /** 「全部」頁依標籤分組（這台裝置記住） */
-  let byTag = $state(readByTag());
-  function readByTag(): boolean {
-    try {
-      return localStorage.getItem("main.byTag") === "1";
-    } catch {
-      return false;
-    }
-  }
-  function toggleByTag() {
-    byTag = !byTag;
-    try {
-      localStorage.setItem("main.byTag", byTag ? "1" : "0");
-    } catch {}
-  }
 
   function goTab(t: Tab) {
     // 從別頁回到「全部」時從未完成開始看
@@ -246,8 +231,8 @@
           chip={allFilter}
           onchip={(id) => ((allFilter = id as AllFilter), (showDone = false))}
           sub={allFilter === "done" ? t(`最近 ${doneDays} 天完成 ${store.done.length} 項`, `${store.done.length} done in the last ${doneDays} days`) : undefined}
-          listKey={`${allFilter}:${byTag}`}
-          {byTag}
+          listKey={`${allFilter}:${grouping.by}`}
+          by={grouping.by}
           todos={allFilter === "done" ? [] : allFilter === "nodue" ? store.open.filter((t) => !t.due) : store.open}
           done={allFilter === "done" ? store.done : null}
           doneLimit={allFilter === "done" ? 300 : 50}
@@ -257,8 +242,14 @@
           fab={allFilter === "done" ? null : { label: t("新增待辦", "Add a to-do"), onclick: () => ui.add() }}
         >
           {#snippet actions()}
-            {#if allFilter !== "done" && store.tags.length}
-              <button class="icon-btn" class:tagged={byTag} aria-pressed={byTag} onclick={toggleByTag} aria-label={t("依標籤分組", "Group by tag")}><Icon name="hash" size={24} /></button>
+            {#if allFilter !== "done"}
+              <!-- 透明的選單蓋在圖示上，點下去是系統的選單 -->
+              <label class="icon-btn by" class:tagged={grouping.by !== "due"}>
+                <Icon name="sort" size={24} />
+                <select value={grouping.by} aria-label={t("清單要怎麼分組", "How to group the list")} onchange={(e) => grouping.set(e.currentTarget.value as GroupBy)}>
+                  {#each GROUP_BY as by (by)}<option value={by}>{groupByLabel(by)}</option>{/each}
+                </select>
+              </label>
             {/if}
             <button class="icon-btn" onclick={() => goPage("search")} aria-label={t("搜尋", "Search")}><Icon name="search" size={24} /></button>
           {/snippet}
@@ -289,6 +280,16 @@
 </div>
 
 <style>
+  .by {
+    position: relative;
+  }
+  .by select {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    opacity: 0;
+    font-size: 16px;
+  }
   .tagged {
     color: var(--accent);
   }

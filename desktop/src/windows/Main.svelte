@@ -12,6 +12,7 @@
   import TodoList from "../components/TodoList.svelte";
   import { longDate } from "@deskdo/core/dates";
   import { focus } from "@deskdo/core/focus.svelte";
+  import { GROUP_BY, groupByLabel, grouping, type GroupBy } from "@deskdo/core/grouping.svelte";
   import { copyList } from "@deskdo/core/listtext";
   import SelectBar from "@deskdo/core/ui/SelectBar.svelte";
   import { selection } from "@deskdo/core/select.svelte";
@@ -111,15 +112,6 @@
     } catch {
       return false;
     }
-  }
-
-  /** 「全部」頁依標籤分組（每台電腦各自記住） */
-  let byTag = $state(readFlag("main.byTag"));
-  function toggleByTag() {
-    byTag = !byTag;
-    try {
-      localStorage.setItem("main.byTag", byTag ? "1" : "0");
-    } catch {}
   }
 
   function toggleSidebar() {
@@ -469,8 +461,12 @@
                   </button>
                 {/each}
                 <span class="fill"></span>
-                {#if !doneOnly && store.tags.length}
-                  <button class="tool" aria-pressed={byTag} onclick={toggleByTag} title={t("清單要依期限還是依標籤分組", "Group the list by due date or by tag")}>{byTag ? t("依標籤分組", "By tag") : t("依期限分組", "By due date")}</button>
+                {#if !doneOnly}
+                  <label class="tool by" title={t("清單要怎麼分組", "How to group the list")}>
+                    <select value={grouping.by} aria-label={t("清單要怎麼分組", "How to group the list")} onchange={(e) => grouping.set(e.currentTarget.value as GroupBy)}>
+                      {#each GROUP_BY as by (by)}<option value={by}>{groupByLabel(by)}</option>{/each}
+                    </select>
+                  </label>
                 {/if}
                 {#if !doneOnly && listed.length}
                   <button class="tool" aria-pressed={selection.on} onclick={() => (selection.on ? selection.stop() : selection.start())} title={t("選好幾項一起改；也可以按住 Ctrl 點待辦", "Change several at once. You can also Ctrl+click a to-do")}>{t("選取", "Select")}</button>
@@ -487,7 +483,7 @@
               <QuickAdd bind:this={quickAdd} defaultTag={page.defaultTag} defaultDue={page.defaultDue} />
             {/if}
             {#if doneOnly && !searchText}<DoneStats done={scopeDone} {today} />{/if}
-            {#key `${view}:${allFilter}:${scopeFolder}:${scopeTag}:${byTag}`}
+            {#key `${view}:${allFilter}:${scopeFolder}:${scopeTag}:${grouping.by}`}
               <TodoList
                 todos={page.todos.filter(matches)}
                 done={page.done ? page.done.filter(matches) : null}
@@ -496,7 +492,7 @@
                 ontoggledone={doneOnly ? undefined : () => (showDone = !showDone)}
                 doneLimit={doneOnly ? 300 : 50}
                 byDay={doneOnly}
-                byTag={byTag && view === "all"}
+                by={view === "all" ? grouping.by : "due"}
                 selectable={view === "all" && !doneOnly}
                 emptyText={searchText ? t(`找不到「${searchText}」`, `Nothing matches "${searchText}"`) : page.empty}
               />
@@ -829,6 +825,24 @@
     position: sticky;
     bottom: 16px;
     z-index: 5;
+  }
+  .by select {
+    height: 30px;
+    padding: 0 4px;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: var(--sub);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .by select:hover {
+    color: var(--text);
+  }
+  .by option {
+    background: var(--raised);
+    color: var(--text);
   }
   .filters .fill {
     flex: 1;
