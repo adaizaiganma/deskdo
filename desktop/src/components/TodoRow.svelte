@@ -3,7 +3,7 @@
   import { tick, untrack } from "svelte";
   import { fade, slide } from "svelte/transition";
   import { appendCheck, checkItems, checkProgress, continueCheck, toggleCheck } from "@deskdo/core/checklist";
-  import { dueChoices, localDate, monthDay, relativeDue, rowDue } from "@deskdo/core/dates";
+  import { dueChoices, localDate, monthDay, postponeChoices, relativeDue, rowDue } from "@deskdo/core/dates";
   import { Draft } from "@deskdo/core/draft";
   import { findLinks } from "@deskdo/core/findlinks";
   import { openLink } from "@deskdo/core/open";
@@ -173,7 +173,17 @@
     draftTime = v || null;
   }
 
+  /** 延後：在列的下面展開幾個日子可以直接點 */
+  let postponing = $state(false);
+  const later = $derived(postponing ? postponeChoices(todo, today, store.now) : []);
+
+  function postpone(day: string) {
+    postponing = false;
+    store.moveTo(todo, day);
+  }
+
   function openEditor() {
+    postponing = false;
     if (!sending && !todo.done) onedit(todo.id);
   }
 
@@ -343,6 +353,9 @@
           </span>
         {/if}
       </button>
+      {#if !todo.done && !sending}
+        <button class="del later" class:on={postponing} onclick={() => (postponing = !postponing)} aria-expanded={postponing} aria-label={t(`延後「${todo.title}」`, `Postpone "${todo.title}"`)} title={todo.due ? t("延後", "Postpone") : t("排期限", "Set a due date")}><Icon name="upcoming" size={15} stroke={1.5} /></button>
+      {/if}
       {#if due}
         <!-- 點期限也會展開；鍵盤使用者用標題那顆按鈕 -->
         <button class="due {due.tone}" title={todo.dueTime ? `${todo.due} ${todo.dueTime}` : todo.due} tabindex="-1" onclick={openEditor} disabled={sending}>
@@ -356,6 +369,14 @@
       {/if}
     {/if}
   </div>
+  {#if postponing && !editing}
+    <div class="postpone" role="group" aria-label={t("延後到", "Postpone to")} transition:slide={{ duration: 130 }}>
+      {#each later as c (c.value)}
+        <button class="pill" onclick={() => postpone(c.value)}>{c.label}</button>
+      {/each}
+      <button class="pill" onclick={openEditor}>{t("其他日期…", "Other date…")}</button>
+    </div>
+  {/if}
   {#if next && !editing}
     <button class="next" onclick={() => onedit(next.id)} title={t("編輯下一步", "Edit next step")}>
       ↳ {t("接著：", "Next: ")}{next.title}{next.due ? ` · ${relativeDue(next.due, today, next.dueTime)}` : ""}
@@ -679,9 +700,19 @@
     background: var(--hover);
     color: var(--warn);
   }
+  .later:hover,
+  .later.on {
+    color: var(--accent);
+  }
+  .postpone {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 0 10px 10px 40px;
+  }
   /* 有滑鼠時，移到那一列才出現；觸控螢幕一直都在 */
   @media (hover: hover) {
-    .row:not(:hover) .del:not(:focus-visible) {
+    .row:not(:hover) .del:not(:focus-visible, .on) {
       opacity: 0;
     }
   }

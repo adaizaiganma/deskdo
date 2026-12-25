@@ -105,6 +105,15 @@ export function dueChoices(today: string): { label: string; value: string | null
   return [...list.filter((c, i) => list.findIndex((x) => x.value === c.value) === i), { label: t("無期限", "No date"), value: null }];
 }
 
+/** 延後可以選的日子：都比原本的期限晚；逾期的可以改到今天（時間已經過了的除外，改了還是逾期） */
+export function postponeChoices(todo: Pick<Todo, "due" | "dueTime">, today: string, now: string): { label: string; value: string }[] {
+  return dueChoices(today).flatMap(({ label, value }) => {
+    if (!value || value === todo.due || (todo.due && value < todo.due)) return [];
+    if (value === today && (!todo.due || (todo.dueTime && todo.dueTime < now))) return [];
+    return [{ label, value }];
+  });
+}
+
 /** 快速新增預覽、編輯面板用：今天／明天 15:00／後天／週五 10/16 */
 export function relativeDue(due: string, today: string, time: string | null = null): string {
   const at = time ? ` ${time}` : "";
