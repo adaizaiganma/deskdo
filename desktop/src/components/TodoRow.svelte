@@ -111,6 +111,16 @@
     draft?.save({ title: draftTitle, note: draftNote, due: draftDue, dueTime: draftTime, tags: draftTags, priority: draftPriority }, (p) => store.update(id, p));
   }
 
+  let copying = $state(false);
+  /** 複製這一筆，接著編輯新的 */
+  async function duplicate() {
+    if (copying) return;
+    copying = true;
+    const copy = await store.duplicate({ title: draftTitle, note: draftNote, due: draftDue, dueTime: draftTime, tags: draftTags, priority: draftPriority });
+    copying = false;
+    if (copy && editing) onedit(copy.id);
+  }
+
   function toggle() {
     if (sending || checking) return;
     if (todo.done) {
@@ -533,6 +543,7 @@
         <span>{source}{created ? ` · ${t(`${monthDay(created, today)} 建立`, `Created ${monthDay(created, today)}`)}` : ""}</span>
         <span class="grow"></span>
         <button class="tbtn" onclick={addCheck} title={t("在備註裡加一個可以打勾的項目（- [ ]）", "Add an item you can tick to the note (- [ ])")}><Icon name="plus" size={12} stroke={1.8} />{t("檢查項目", "Checklist item")}</button>
+        <button class="tbtn" onclick={duplicate} disabled={copying} title={t("複製成新的一筆", "Make a copy of this to-do")}>{t("複製", "Duplicate")}</button>
         <button class="tbtn danger" onclick={() => store.remove(todo)}><Icon name="trash" size={13} stroke={1.5} />{t("刪除", "Delete")}</button>
       </div>
     </div>

@@ -69,6 +69,16 @@
     close();
   }
 
+  let copying = $state(false);
+  /** 複製這一筆，接著編輯新的（這一筆離開時會自己存） */
+  async function duplicate() {
+    if (copying) return;
+    copying = true;
+    const copy = await store.duplicate({ title, note, due, dueTime, tags, priority });
+    copying = false;
+    if (copy && ui.detail === id) ui.openTodo(copy.id);
+  }
+
   function remove() {
     if (!todo) return;
     removed = true;
@@ -239,6 +249,7 @@
   <header class="top">
     <button class="icon-btn" onclick={close} aria-label={t("返回", "Back")}><Icon name="back" size={24} /></button>
     <span class="grow"></span>
+    <button class="icon-btn" onclick={duplicate} disabled={copying} aria-label={t("複製成新的一筆", "Make a copy of this to-do")}><Icon name="copy" size={22} /></button>
     <button class="icon-btn" onclick={remove} aria-label={t("刪除", "Delete")}><Icon name="trash" size={22} /></button>
   </header>
 

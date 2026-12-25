@@ -32,6 +32,14 @@ export function toggleCheck(note: string, line: number): string {
     .join("\n");
 }
 
+/** 全部取消打勾（複製待辦時用） */
+export function uncheckAll(note: string): string {
+  return note
+    .split("\n")
+    .map((raw) => raw.replace(ITEM, (_, a: string, x: string, b: string, text: string) => `${a}${x.toLowerCase() === "x" ? " " : x}${b}${text}`))
+    .join("\n");
+}
+
 /** 在備註最後面加一個空的檢查項目 */
 export function appendCheck(note: string): string {
   const rest = note.trimEnd();

@@ -1,6 +1,8 @@
 import { invoke, listen } from "./backend";
+import { uncheckAll } from "./checklist";
 import { isOverdue, localDate, localTime, localToday, relativeDue } from "./dates";
 import { collator, plural, t } from "./i18n.svelte";
+import type { DraftFields } from "./draft";
 import { toast } from "./toast.svelte";
 import type { Folder, NewTodo, Prefs, Snapshot, Todo, TodoPatch, UpdateInfo } from "./types";
 
@@ -232,6 +234,25 @@ class Store {
       },
     });
     await moving;
+  }
+
+  /**
+   * 複製成新的一筆（內容是編輯畫面上看到的，包含還沒存的）：備註裡的檢查項目回到沒打勾，前後步驟不跟著複製。
+   * 回傳新的那一筆；沒有成功時已經顯示錯誤
+   */
+  async duplicate(d: DraftFields): Promise<Todo | undefined> {
+    const title = d.title.trim();
+    if (!title) return;
+    const note = uncheckAll(d.note.trim());
+    const copy = await this.add({
+      title,
+      ...(d.due ? { due: d.due, ...(d.dueTime ? { dueTime: d.dueTime } : {}) } : {}),
+      ...(d.tags.length ? { tags: [...d.tags] } : {}),
+      ...(d.priority === "normal" ? {} : { priority: d.priority }),
+      ...(note ? { note } : {}),
+    });
+    if (copy) toast.show(t(`已複製「${title}」，現在編輯的是新的這一筆`, `Copied "${title}". You're editing the new one`));
+    return copy;
   }
 
   /** 改到另一天（日曆拖曳、延後），時間不變；可以復原 */

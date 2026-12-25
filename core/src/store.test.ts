@@ -45,6 +45,15 @@ describe("clock", () => {
   });
 });
 
+test("duplicate copies the fields, unticks the checklist and leaves out defaults", async () => {
+  const sent: unknown[] = [];
+  answer((cmd, args) => (sent.push([cmd, args!.fields]), normalized({ id: "b", title: "x" })));
+  const base = { title: " 週報 ", note: "- [x] 數字", due: null, dueTime: null, tags: ["工作"], priority: "normal" as const };
+  expect((await store.duplicate(base))?.id).toBe("b");
+  expect((await store.duplicate({ ...base, title: "  " }))).toBeUndefined();
+  expect(sent).toEqual([["add_todo", { title: "週報", tags: ["工作"], note: "- [ ] 數字" }]]);
+});
+
 describe("moveTo", () => {
   test("can be undone, unless it was changed again", async () => {
     const x = normalized({ id: "a", title: "考試", due: "2030-01-08" });

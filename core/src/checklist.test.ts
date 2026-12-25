@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { appendCheck, checkItems, checkProgress, continueCheck, toggleCheck } from "./checklist";
+import { appendCheck, checkItems, checkProgress, continueCheck, toggleCheck, uncheckAll } from "./checklist";
 
 const NOTE = "帶去學校\n- [ ] 計算機\n- [x] 講義\n  * [] 尺\n- [ ] \n[連結] 不是項目";
 
@@ -18,6 +18,10 @@ test("ticks one line and leaves the rest alone", () => {
   expect(toggleCheck(NOTE, 1)).toBe(NOTE.replace("- [ ] 計算機", "- [x] 計算機"));
   expect(toggleCheck(toggleCheck(NOTE, 3), 3)).toBe(NOTE.replace("* [] 尺", "* [ ] 尺"));
   expect(toggleCheck(NOTE, 0)).toBe(NOTE);
+});
+
+test("unticks everything", () => {
+  expect(uncheckAll(NOTE)).toBe(NOTE.replace("- [x] 講義", "- [ ] 講義"));
 });
 
 test("adds an item at the end, once", () => {
