@@ -1,6 +1,7 @@
 <script lang="ts">
   import { i18n, ordinal, plural, t } from "@deskdo/core/i18n.svelte";
-  import { countdowns, resolve, type Countdown } from "@deskdo/core/countdowns.svelte";
+  import { copyText } from "@deskdo/core/clipboard";
+  import { countdowns, countdownsText, parseCountdowns, resolve, type Countdown } from "@deskdo/core/countdowns.svelte";
   import { addDays, dayDistance, diffDays, fullDate, shiftDays, spanText } from "@deskdo/core/dates";
   import { onNewDay } from "@deskdo/core/newday.svelte";
   import { store } from "@deskdo/core/store.svelte";
@@ -58,6 +59,24 @@
 
   function formKey(e: KeyboardEvent) {
     if (!e.isComposing && e.key === "Enter") save();
+  }
+
+  // ---- 搬到別台裝置：複製成文字、貼上文字匯入 ----
+  let importing = $state(false);
+  let importText = $state("");
+  const found = $derived(importing ? parseCountdowns(importText, today) : []);
+
+  async function copyAll() {
+    const n = countdowns.list.length;
+    if (await copyText(countdownsText(countdowns.list))) toast.show(t(`已複製 ${n} 個倒數日，在另一台裝置的倒數日頁面按「匯入」貼上`, `Copied ${plural(n, "countdown")}. On the other device, open Countdowns and paste under Import`));
+    else toast.error(t("沒辦法複製", "Couldn't copy"));
+  }
+
+  function runImport() {
+    const n = countdowns.import(found);
+    toast.show(n ? t(`已加入 ${n} 個倒數日`, `Added ${plural(n, "countdown")}`) : t("這些倒數日都已經有了", "You already have all of these"));
+    importing = false;
+    importText = "";
   }
 
   // ---- 日期計算 ----
@@ -146,6 +165,11 @@
       <p class="empty">{t("還沒有倒數日。按右下角的「新增倒數」，例如考試、生日、紀念日。", "No countdowns yet. Tap New countdown at the bottom right, for an exam, a birthday or an anniversary.")}</p>
     {/if}
 
+    <div class="move">
+      {#if countdowns.list.length}<button class="text-btn" onclick={copyAll}>{t("複製全部", "Copy all")}</button>{/if}
+      <button class="text-btn" onclick={() => (importing = true)}>{t("匯入", "Import")}</button>
+    </div>
+
     <section class="calc">
       <div class="calc-head">
         <h2>{t("日期計算", "Date calculator")}</h2>
@@ -191,6 +215,19 @@
   <Fab label={t("新增倒數", "New countdown")} onclick={() => openNew()} />
 </div>
 
+{#if importing}
+  <Sheet label={t("匯入倒數日", "Import countdowns")} onclose={() => (importing = false)}>
+    <h2>{t("匯入倒數日", "Import countdowns")}</h2>
+    <!-- svelte-ignore a11y_autofocus -->
+    <textarea class="import" bind:value={importText} rows="6" autofocus placeholder={t("一行一個，例如：\n期末考 2027-01-12\n生日 2005-03-04 每年", "One per line, e.g.\nFinals 2027-01-12\nBirthday 2005-03-04 yearly")} aria-label={t("要匯入的倒數日", "Countdowns to import")}></textarea>
+    <div class="actions">
+      <span class="grow"></span>
+      <button class="text-btn" onclick={() => (importing = false)}>{t("取消", "Cancel")}</button>
+      <button class="primary" onclick={runImport} disabled={!found.length}>{found.length ? t(`加入 ${found.length} 個`, `Add ${found.length}`) : t("加入", "Add")}</button>
+    </div>
+  </Sheet>
+{/if}
+
 {#if form}
   <Sheet label={form.id ? t("編輯倒數日", "Edit countdown") : t("新增倒數日", "New countdown")} onclose={() => (form = null)}>
     <h2>{form.id ? t("編輯倒數日", "Edit countdown") : t("新增倒數日", "New countdown")}</h2>
@@ -221,6 +258,24 @@
 {/if}
 
 <style>
+  .move {
+    display: flex;
+    justify-content: flex-end;
+    padding: 4px 12px 0;
+  }
+  .import {
+    width: 100%;
+    padding: 12px 14px;
+    border: 0;
+    border-radius: 12px;
+    background: var(--c-highest);
+    font: inherit;
+    font-size: 15px;
+    line-height: 1.6;
+    color: var(--text);
+    resize: none;
+    outline: none;
+  }
   .page {
     flex: 1;
     min-height: 0;
