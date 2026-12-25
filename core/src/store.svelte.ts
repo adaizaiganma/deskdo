@@ -4,6 +4,9 @@ import { collator, plural, t } from "./i18n.svelte";
 import { toast } from "./toast.svelte";
 import type { Folder, NewTodo, Prefs, Snapshot, Todo, TodoPatch, UpdateInfo } from "./types";
 
+/** 後端按下刪除 5 秒後才真的送出；留一點餘裕，免得按了復原卻來不及 */
+const DELETE_UNDO_MS = 4700;
+
 /** 資料都在後端（App 是 Rust 端，網頁版是 web/backend.ts）；這裡只保留最新快照，修改一律透過 invoke */
 class Store {
   snap = $state<Snapshot>({ todos: [], folders: [], today: localToday(), status: "syncing", message: "", lastSync: null });
@@ -183,7 +186,8 @@ class Store {
     const msg = next
       ? t(`已完成「${todo.title}」，接著：${next.title}`, `Completed "${todo.title}". Next: ${next.title}`)
       : t(`已完成「${todo.title}」`, `Completed "${todo.title}"`);
-    toast.show(msg, { undo: () => this.update(todo.id, { done: false }) });
+    // 復原時可能已經在別處改回來或刪掉了
+    toast.show(msg, { undo: () => void (this.find(todo.id)?.done && this.update(todo.id, { done: false })) });
   }
 
   /** 把逾期的都改成今天到期；已經過了的時間拿掉（不然還是逾期），還沒到的留著。可以一次全部復原 */
@@ -225,14 +229,14 @@ class Store {
     await moving;
   }
 
-  reopen(todo: Todo) {
-    this.update(todo.id, { done: false });
+  async reopen(todo: Todo) {
+    if (await this.update(todo.id, { done: false })) toast.show(t(`「${todo.title}」放回未完成了`, `"${todo.title}" is open again`));
   }
 
   /** 刪除；5 秒內可以復原，之後才真的送出 */
   remove(todo: Todo) {
     this.#call("delete_todo", { id: todo.id });
-    toast.show(t(`已刪除「${todo.title}」`, `Deleted "${todo.title}"`), { undo: () => this.#call("undo_delete", { id: todo.id }) });
+    toast.show(t(`已刪除「${todo.title}」`, `Deleted "${todo.title}"`), { undo: () => this.#call("undo_delete", { id: todo.id }), undoMs: DELETE_UNDO_MS });
   }
 
   /** 安裝已下載的新版；Deskdo 會關閉，裝完自動重新開啟 */

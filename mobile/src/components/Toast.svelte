@@ -10,7 +10,7 @@
     <div class="toast" class:error={toast.current.kind === "error"} role="status" transition:fly={{ y: 16, duration: 220 }}>
       <span class="msg">{toast.current.message}</span>
       {#if toast.current.undo}
-        <button class="act" onclick={() => toast.runUndo()}>{t("復原", "Undo")}</button>
+        <button class="act" onclick={() => toast.runUndo()}>{t("復原", "Undo")}{#if toast.steps > 1}<span class="n">{toast.steps}</span>{/if}</button>
       {:else}
         <button class="act" onclick={() => toast.dismiss()} aria-label={t("關閉", "Close")}>✕</button>
       {/if}
@@ -35,6 +35,12 @@
     gap: 8px;
     font-size: 14px;
     box-shadow: var(--pop-shadow);
+  }
+  /* 還可以往前復原幾步 */
+  .n {
+    margin-left: 5px;
+    font-weight: 400;
+    opacity: 0.75;
   }
   .toast.error {
     background: #ba1a1a;

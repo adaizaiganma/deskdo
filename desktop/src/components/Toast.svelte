@@ -3,9 +3,9 @@
   import { fly } from "svelte/transition";
   import { toast } from "@deskdo/core/toast.svelte";
 
-  /** Ctrl+Z 等於按「復原」；正在打字時留給輸入框自己復原文字 */
+  /** Ctrl+Z 等於按「復原」，訊息消失後兩分鐘內也可以，連按會一步一步往前；正在打字時留給輸入框自己復原文字 */
   function onKey(e: KeyboardEvent) {
-    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || !toast.current?.undo) return;
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z" || !toast.canUndo()) return;
     if ((e.target as Element | null)?.closest?.("input:not([type=checkbox]), textarea, select, [contenteditable]")) return;
     e.preventDefault();
     toast.runUndo();
@@ -19,7 +19,7 @@
     <div class="toast" class:error={toast.current.kind === "error"} role="status" transition:fly={{ y: 10, duration: 220 }}>
       <span class="msg" title={toast.current.message}>{toast.current.message}</span>
       {#if toast.current.undo}
-        <button class="undo" onclick={() => toast.runUndo()} title="Ctrl+Z">{t("復原", "Undo")}</button>
+        <button class="undo" onclick={() => toast.runUndo()} title="Ctrl+Z">{t("復原", "Undo")}{#if toast.steps > 1}<span class="n">{toast.steps}</span>{/if}</button>
       {:else}
         <button class="undo" onclick={() => toast.dismiss()} aria-label={t("關閉", "Close")}>✕</button>
       {/if}
@@ -68,6 +68,12 @@
     border-radius: 6px;
     font-weight: 700;
     color: var(--toast-accent);
+  }
+  /* 還可以往前復原幾步 */
+  .n {
+    margin-left: 5px;
+    font-weight: 400;
+    opacity: 0.75;
   }
   .toast.error .undo {
     color: #fff;
