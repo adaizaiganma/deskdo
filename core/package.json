@@ -5,6 +5,7 @@
   "type": "module",
   "description": "電腦版和 Android 版共用的資料和邏輯：同步、資料格式、日期計算、快速新增的解析、倒數日",
   "exports": {
+    "./ui/*.svelte": "./src/ui/*.svelte",
     "./*": "./src/*.ts"
   },
   "scripts": {

@@ -2,12 +2,15 @@
   import { t } from "@deskdo/core/i18n.svelte";
   import { invoke, listen } from "@deskdo/core/backend";
   import { onMount } from "svelte";
+  import { focus } from "@deskdo/core/focus.svelte";
+  import FocusTimer from "@deskdo/core/ui/FocusTimer.svelte";
   import { searcher } from "@deskdo/core/search";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import AddSheet from "../components/AddSheet.svelte";
   import BottomNav, { type Tab } from "../components/BottomNav.svelte";
   import Drawer from "../components/Drawer.svelte";
+  import FocusBar from "../components/FocusBar.svelte";
   import Icon from "../components/Icon.svelte";
   import Toast from "../components/Toast.svelte";
   import PostponeSheet from "../components/PostponeSheet.svelte";
@@ -23,8 +26,8 @@
   import Settings from "./Settings.svelte";
   import Setup from "./Setup.svelte";
 
-  /** 子頁面（蓋在分頁上，左上角是返回）：設定、整理標籤、某個標籤或資料夾、搜尋 */
-  type Page = "settings" | "folders" | "search" | `tag:${string}` | `folder:${string}`;
+  /** 子頁面（蓋在分頁上，左上角是返回）：設定、番茄鐘、整理標籤、某個標籤或資料夾、搜尋 */
+  type Page = "settings" | "focus" | "folders" | "search" | `tag:${string}` | `folder:${string}`;
   /** 「全部」頁的篩選：未完成、沒有期限、已完成 */
   type AllFilter = "open" | "nodue" | "done";
 
@@ -93,6 +96,8 @@
   });
 
   const matches = $derived(searcher(query));
+  /** 番茄鐘開始過：最下面放一條小的計時 */
+  const bar = $derived(focus.active && page !== "focus");
 
   const allChips = $derived([
     { id: "open", label: t("未完成", "Open"), count: store.open.length },
@@ -123,6 +128,7 @@
   });
 
   onMount(() => {
+    focus.drive();
     // 下面兩個都是 Android App 才有的（通知列、主畫面小工具）
     if (store.prefs?.web) return;
     const off = listen<string>("navigate", (v) => {
@@ -178,11 +184,16 @@
       />
     </div>
   {:else}
-    <main class="stage" class:inset={!!page}>
+    <main class="stage" class:inset={!!page && !bar}>
       {#if page === "settings"}
         <div class="sub-page">
           <TopBar title={t("設定", "Settings")} lead="back" onlead={() => (page = null)} />
           <div class="scroll"><Settings onsetup={(mode) => (wizard = mode)} /></div>
+        </div>
+      {:else if page === "focus"}
+        <div class="sub-page">
+          <TopBar title={t("番茄鐘", "Focus timer")} lead="back" onlead={() => (page = null)} />
+          <div class="scroll timer"><FocusTimer /></div>
         </div>
       {:else if page === "folders"}
         <div class="sub-page">
@@ -257,6 +268,7 @@
       {/if}
       <Toast />
     </main>
+    {#if bar}<FocusBar last={!!page} onopen={() => goPage("focus")} />{/if}
     {#if !page}<BottomNav current={tab} ongo={goTab} />{/if}
 
     <Drawer open={drawer} current={page} onclose={() => (drawer = false)} ongo={goPage} />
@@ -311,6 +323,9 @@
     flex: 1;
     min-height: 0;
     overflow-y: auto;
+  }
+  .timer {
+    padding: 12px 16px 32px;
   }
   .fill {
     flex: 1;

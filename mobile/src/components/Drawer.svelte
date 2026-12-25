@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
   import { fade, fly } from "svelte/transition";
+  import { focus } from "@deskdo/core/focus.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import { closeOnBack } from "../lib/back.svelte";
   import SyncStatus from "../windows/SyncStatus.svelte";
@@ -96,6 +97,11 @@
       </div>
 
       <div class="foot">
+        <button class="item" class:on={current === "focus"} onclick={() => ongo("focus")}>
+          <Icon name="timer" size={22} />
+          <span class="label">{t("番茄鐘", "Focus timer")}</span>
+          {#if focus.active}<span class="count">{focus.text}</span>{/if}
+        </button>
         <button class="item" class:on={current === "settings"} onclick={() => ongo("settings")}>
           <Icon name="settings" size={22} />
           <span class="label">{t("設定", "Settings")}</span>

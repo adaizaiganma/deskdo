@@ -10,6 +10,7 @@
   import { parseQuickAdd } from "@deskdo/core/quickadd";
   import type { Repeat } from "@deskdo/core/repeat";
   import { repeatChoices, repeatHint, repeatLabel } from "@deskdo/core/repeatlabel";
+  import { focus } from "@deskdo/core/focus.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo, TodoPatch } from "@deskdo/core/types";
   import Icon from "./Icon.svelte";
@@ -116,6 +117,9 @@
   }
   /** 正在存的草稿 */
   let saving: Promise<void> | undefined;
+
+  /** 用番茄鐘專注在這一筆上多久了 */
+  const focused = $derived(editing ? focus.minutesOn(todo.id) : 0);
 
   let copying = $state(false);
   /** 複製這一筆，接著編輯新的 */
@@ -590,6 +594,9 @@
       <div class="foot">
         <span>{source}{created ? ` · ${t(`${monthDay(created, today)} 建立`, `Created ${monthDay(created, today)}`)}` : ""}</span>
         <span class="grow"></span>
+        {#if !todo.done}
+          <button class="tbtn" onclick={() => (onedit(null), focus.startWith({ id: todo.id, title: draftTitle.trim() || todo.title }))} title={t("用番茄鐘專注做這一筆", "Start a focus session on this")}><Icon name="timer" size={13} stroke={1.5} />{focused ? t(`專注（已 ${focused} 分鐘）`, `Focus (${focused} min so far)`) : t("專注", "Focus")}</button>
+        {/if}
         <button class="tbtn" onclick={addCheck} title={t("在備註裡加一個可以打勾的項目（- [ ]）", "Add an item you can tick to the note (- [ ])")}><Icon name="plus" size={12} stroke={1.8} />{t("檢查項目", "Checklist item")}</button>
         <button class="tbtn" onclick={duplicate} disabled={copying} title={t("複製成新的一筆", "Make a copy of this to-do")}>{t("複製", "Duplicate")}</button>
         <button class="tbtn danger" onclick={() => store.remove(todo)}><Icon name="trash" size={13} stroke={1.5} />{t("刪除", "Delete")}</button>
@@ -1055,6 +1062,7 @@
   }
   .foot {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 4px;
     font-size: 11.5px;

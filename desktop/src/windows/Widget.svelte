@@ -6,6 +6,7 @@
   import Icon from "../components/Icon.svelte";
   import TodoPanel from "../components/TodoPanel.svelte";
   import { longDate } from "@deskdo/core/dates";
+  import { focus, phaseLabel } from "@deskdo/core/focus.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import { theme } from "../lib/theme.svelte";
   import SyncStatus from "./SyncStatus.svelte";
@@ -71,6 +72,14 @@
     </div>
   </header>
 
+  {#if focus.active}
+    <div class="focus" class:rest={focus.state.phase !== "work"}>
+      <button class="fopen" onclick={() => invoke("open_main", { view: "focus" })} title={t("打開番茄鐘", "Open the focus timer")}>
+        <Icon name="timer" size={14} /><b>{focus.text}</b><span class="clip">{focus.state.phase === "work" && focus.state.todo ? focus.state.todo.title : phaseLabel(focus.state.phase)}</span>
+      </button>
+      <button class="fact" onclick={() => (focus.running ? focus.pause() : focus.start())}>{focus.running ? t("暫停", "Pause") : t("繼續", "Resume")}</button>
+    </div>
+  {/if}
   <TodoPanel doneKey="widget.showDone" todayKey="widget.todayOnly" toasts />
 </div>
 
@@ -161,4 +170,35 @@
     margin: 4px 6px;
   }
 
+  .focus {
+    display: flex;
+    align-items: center;
+    margin: 0 12px 6px;
+    border-radius: 8px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 12.5px;
+  }
+  .focus.rest {
+    color: var(--ok);
+  }
+  .fopen {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    height: 32px;
+    padding: 0 0 0 10px;
+    text-align: left;
+  }
+  .fopen b {
+    font-variant-numeric: tabular-nums;
+  }
+  .fact {
+    flex: none;
+    height: 32px;
+    padding: 0 12px;
+    font-weight: 500;
+  }
 </style>

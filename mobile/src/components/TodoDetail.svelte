@@ -5,6 +5,7 @@
   import { appendCheck, checkItems, continueCheck, toggleCheck } from "@deskdo/core/checklist";
   import { dueChoices, localDate, longDate, monthDay, relativeDue, rowDue } from "@deskdo/core/dates";
   import { Draft } from "@deskdo/core/draft";
+  import { focus } from "@deskdo/core/focus.svelte";
   import { findLinks } from "@deskdo/core/findlinks";
   import { openLink as openUrl } from "@deskdo/core/open";
   import { parseQuickAdd } from "@deskdo/core/quickadd";
@@ -81,6 +82,13 @@
     const copy = await store.duplicate({ title, note, due, dueTime, tags, priority, repeat });
     copying = false;
     if (copy && ui.detail === id) ui.openTodo(copy.id);
+  }
+
+  /** 用番茄鐘專注在這一筆上多久了 */
+  const focused = $derived(focus.minutesOn(id));
+  function startFocus() {
+    focus.startWith({ id, title: title.trim() || (todo?.title ?? "") });
+    close();
   }
 
   function remove() {
@@ -403,6 +411,18 @@
             {/if}
           </div>
         </div>
+
+        <!-- 番茄鐘 -->
+        {#if !todo.done}
+          <button class="row" onclick={startFocus}>
+            <span class="ricon"><Icon name="timer" size={22} /></span>
+            <span class="rtext">
+              <span class="rmain">{t("開始專注", "Start focusing")}</span>
+              {#if focused}<span class="rsub">{t(`已經專注 ${focused} 分鐘`, `${focused} min so far`)}</span>{/if}
+            </span>
+            <span class="rlabel">{t("番茄鐘", "Focus timer")}</span>
+          </button>
+        {/if}
 
         <!-- 備註 -->
         <label class="row static top-align">

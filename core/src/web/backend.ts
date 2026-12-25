@@ -240,6 +240,12 @@ export class WebBackend implements Backend {
         return this.#revokeDevice(args.id);
       case "create_pairing":
         return this.#createPairing();
+      case "notify_at":
+        return this.#notifyAt(args.id, args.at, args.title, args.body);
+      case "notify_cancel":
+        return this.#cancelNotify(args.id);
+      case "notify_allow":
+        return this.#allowNotify();
       case "web_pair":
         return this.#pair(args.code, args.name);
       case "web_logout":
@@ -608,6 +614,44 @@ export class WebBackend implements Backend {
     } catch {}
     this.#emitState();
     this.#setPaired(false);
+  }
+
+  // ---- 通知：網頁開著（可以在背景）才會跳 ----
+
+  #notices = new Map<string, ReturnType<typeof setTimeout>>();
+
+  async #allowNotify(): Promise<boolean> {
+    if (typeof Notification === "undefined") return false;
+    if (Notification.permission === "default") await Notification.requestPermission();
+    return Notification.permission === "granted";
+  }
+
+  #notifyAt(id: string, at: number, title: string, body: string) {
+    this.#cancelNotify(id);
+    const wait = at - Date.now();
+    // setTimeout 最多 24.8 天，超過會變成馬上觸發；過去的不用跳
+    if (wait < 0 || wait > 2 ** 31 - 1) return;
+    this.#notices.set(
+      id,
+      setTimeout(() => {
+        this.#notices.delete(id);
+        // 正在看著畫面時，畫面上已經有提示了
+        if (typeof Notification === "undefined" || Notification.permission !== "granted" || document.visibilityState === "visible") return;
+        // Android 的瀏覽器不能直接 new Notification，要經過 service worker
+        navigator.serviceWorker
+          ?.getRegistration()
+          .then((r) => {
+            if (r) return r.showNotification(title, { body, tag: id });
+            new Notification(title, { body, tag: id });
+          })
+          .catch(() => {});
+      }, wait),
+    );
+  }
+
+  #cancelNotify(id: string) {
+    clearTimeout(this.#notices.get(id));
+    this.#notices.delete(id);
   }
 
   // ---- 連接器與裝置（設定頁用） ----

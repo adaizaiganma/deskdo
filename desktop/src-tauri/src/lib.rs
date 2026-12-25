@@ -3,6 +3,7 @@
 
 mod desktop_layer;
 mod glass;
+mod notify;
 mod tray;
 mod updater;
 mod windows;
@@ -24,6 +25,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .manage(updater::UpdateState::default())
+        .manage(notify::Notices::default())
         .manage(deskdo_core::Hooks {
             snapshot_changed: tray::update,
             prefs_changed: windows::emit_prefs,
@@ -33,6 +35,9 @@ pub fn run() {
         .invoke_handler(deskdo_core::combine(
             deskdo_core::handler(),
             tauri::generate_handler![
+                notify::notify_at,
+                notify::notify_cancel,
+                notify::notify_allow,
                 updater::get_update,
                 updater::check_update,
                 updater::install_update,

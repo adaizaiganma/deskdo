@@ -11,11 +11,13 @@
   import Toast from "../components/Toast.svelte";
   import TodoList from "../components/TodoList.svelte";
   import { longDate } from "@deskdo/core/dates";
+  import { focus } from "@deskdo/core/focus.svelte";
   import { copyList } from "@deskdo/core/listtext";
   import { searcher } from "@deskdo/core/search";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import Countdowns from "./Countdowns.svelte";
+  import Focus from "./Focus.svelte";
   import Home from "./Home.svelte";
   import Folders from "./Folders.svelte";
   import Settings from "./Settings.svelte";
@@ -23,7 +25,7 @@
   import SyncStatus from "./SyncStatus.svelte";
   import TitleBar from "./TitleBar.svelte";
 
-  type View = "home" | "all" | "calendar" | "countdown" | "settings" | "folders";
+  type View = "home" | "all" | "calendar" | "countdown" | "focus" | "settings" | "folders";
   /** 「全部」頁的篩選：未完成、沒有期限、已完成 */
   type AllFilter = "open" | "nodue" | "done";
 
@@ -72,6 +74,7 @@
     { id: "all", get label() { return t("全部", "All"); }, icon: "inbox", count: () => open.length },
     { id: "calendar", get label() { return t("日曆", "Calendar"); }, icon: "calendar", count: () => 0 },
     { id: "countdown", get label() { return t("倒數日", "Countdowns"); }, icon: "hourglass", count: () => 0 },
+    { id: "focus", get label() { return t("番茄鐘", "Focus timer"); }, icon: "timer", count: () => 0 },
   ];
   // 依標籤、資料夾篩選時也列出還沒輪到的步驟（淡色顯示）：它的前一步可能是別的標籤，不列出來就找不到了
   const countOf = (tag: string) => store.allOpen.filter((t) => t.tags.includes(tag)).length;
@@ -132,7 +135,7 @@
     searchOpen = false;
   }
 
-  /** 倒數日、設定、整理標籤沒有待辦可以找：開始打字就到「全部」，側欄維持展開才能繼續打 */
+  /** 倒數日、番茄鐘、設定、整理標籤沒有待辦可以找：開始打字就到「全部」，側欄維持展開才能繼續打 */
   function onSearch() {
     if (!searchText || view === "home" || view === "all" || view === "calendar") return;
     allFilter = "open";
@@ -247,7 +250,7 @@
 
   /** 到有快速新增的頁面，把游標放進輸入框 */
   async function focusAdd() {
-    if (view === "settings" || view === "folders" || view === "countdown") go("home");
+    if (view === "settings" || view === "folders" || view === "countdown" || view === "focus") go("home");
     else if (doneOnly) allFilter = "open";
     await tick();
     quickAdd?.focus();
@@ -273,6 +276,7 @@
   }
 
   onMount(() => {
+    focus.drive();
     invoke<boolean>("get_effects").then((ok) => document.documentElement.classList.toggle("no-effects", !ok));
     if (web) return;
     // 還沒設定時直接打開主視窗顯示設定精靈
@@ -347,8 +351,9 @@
         {/if}
         {#each nav as n, i (n.id)}
           <button class="nav" class:on={view === n.id || (n.id === "all" && view === "folders")} onclick={() => go(n.id)} title={web ? (collapsed ? n.label : undefined) : t(`${n.label}（Ctrl+${i + 1}）`, `${n.label} (Ctrl+${i + 1})`)}>
-            <span class="nicon" class:accent={n.id === "home"}><Icon name={n.icon} /></span>
+            <span class="nicon" class:accent={n.id === "home" || (n.id === "focus" && focus.active)}><Icon name={n.icon} /></span>
             <span class="nlabel">{n.label}</span>
+            {#if n.id === "focus" && focus.active}<span class="ncount time">{focus.text}</span>{/if}
             {#if n.count()}<span class="ncount" class:warn={n.id === "home" && store.overdueCount}>{n.count()}</span>{/if}
           </button>
         {/each}
@@ -388,6 +393,8 @@
         <Home bind:this={quickAdd} {today} {matches} search={searchText} top={banners} oncountdowns={() => go("countdown")} />
       {:else if view === "countdown"}
         <div class="scroll"><Countdowns {today} /></div>
+      {:else if view === "focus"}
+        <div class="scroll"><Focus /></div>
       {:else if view === "folders"}
         <Folders onupdatecloud={() => (wizard = "update")} onback={() => go("all")} />
       {:else}

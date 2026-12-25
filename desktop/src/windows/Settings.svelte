@@ -24,7 +24,7 @@
     ...(web
       ? []
       : ([
-          [["Ctrl", "1–4"], t("切換主頁、全部、日曆、倒數日", "Go to Home, All, Calendar, Countdowns")],
+          [["Ctrl", "1–5"], t("切換主頁、全部、日曆、倒數日、番茄鐘", "Go to Home, All, Calendar, Countdowns, Focus timer")],
           [["Ctrl", ","], t("設定", "Settings")],
           [["Ctrl", "N"], t("新增待辦", "Add a to-do")],
         ] as [string[], string][])),
