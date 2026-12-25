@@ -10,6 +10,8 @@
  *   英文也可以：`@today` `@tomorrow`（`@tmr`）`@fri` `@friday` `@nextfri` `@dec25` `@3days` `@+2w` `@weekend` `@eom` `@thisfri` `@2hours` `@30min`
  * - `15:00` 或 `@15:00`  期限的時間；沒寫日期就是今天，沒寫時間就是一整天
  *   還有 `下午3點` `晚上8點半` `3pm` `3:30pm`；也可以接在日期後面：`@明天下午3點` `@週五14:30`
+ * - `@每天` `@平日` `@每週` `@每週一` `@每兩週` `@每月` `@每月5號` `@每年` `@每年10/5`   重複，後面可以接時間：`@每天9:00`
+ *   英文是 `@daily` `@weekdays` `@weekly` `@everymon` `@biweekly` `@monthly` `@yearly`；沒寫從哪天開始就是今天
  * - `!` 或 `！`          高優先
  * - `~` 或 `～`          低優先
  * 其餘文字為標題。各部分以空白分隔，順序不限。
@@ -19,6 +21,8 @@
  *     做預報 @週三 > 印預報 @週四 #機工實驗
  */
 import { addDays, addMonths, clampDay, diffDays, localTime, mondayIndex, shiftDays } from "./dates";
+import type { Repeat } from "./repeat";
+import { firstDay } from "./repeatlabel";
 import type { NewTodo } from "./types";
 
 const WEEKDAYS = "一二三四五六日";
@@ -136,6 +140,42 @@ export function parseDue(text: string, today: string): string | null {
   return null;
 }
 
+/** 「每天」「平日」「每週一」「每月5號」；有寫哪一天的附上最近的那一天 */
+export function parseRepeat(text: string, today: string): { repeat: Repeat; due?: string } | null {
+  const s = text.trim().toLowerCase();
+  if (/^(?:每[天日]|天天|daily|everyday)$/.test(s)) return { repeat: "daily" };
+  if (/^(?:每個?)?(?:平日|工作日)$|^(?:every)?weekdays?$/.test(s)) return { repeat: "weekdays" };
+  const word = { weekly: "weekly", biweekly: "biweekly", monthly: "monthly", yearly: "yearly", annually: "yearly" }[s];
+  if (word) return { repeat: word as Repeat };
+
+  const on = (repeat: Repeat, day: string): { repeat: Repeat; due?: string } | null => {
+    if (!day) return { repeat };
+    const due = parseDue(day, today);
+    return due ? { repeat, due } : null;
+  };
+  let m = s.match(/^(每兩個?|每2個?|隔|每個?)(?:週|周|星期|禮拜)([一二三四五六日天]?)$/);
+  if (m) return on(/^(?:每個?)$/.test(m[1]) ? "weekly" : "biweekly", m[2] && `週${m[2]}`);
+  m = s.match(/^every([a-z]+)$/);
+  if (m) return WEEKDAY_EN.test(m[1]) && !/^(?:next|this)/.test(m[1]) ? on("weekly", m[1]) : null;
+  m = s.match(/^每個?月(\d{1,2}[日號号])?$/);
+  if (m) return on("monthly", m[1] ?? "");
+  m = s.match(/^每年(\d{1,2}[-/.]\d{1,2}|\d{1,2}月\d{1,2}[日號号]?)?$/);
+  if (m) return on("yearly", m[1] ?? "");
+  return null;
+}
+
+/** 重複和時間寫在一起：「每天9:00」「每週一下午3點」 */
+function parseRepeatTime(text: string, today: string): Partial<NewTodo> | null {
+  const whole = parseRepeat(text, today);
+  if (whole) return whole;
+  for (let i = text.length - 1; i > 0; i--) {
+    const dueTime = parseTime(text.slice(i));
+    const repeat = dueTime && parseRepeat(text.slice(0, i), today);
+    if (repeat) return { ...repeat, dueTime };
+  }
+  return null;
+}
+
 const MORNING = /^(上午|早上|凌晨|am)$/;
 const NOON = "中午";
 
@@ -206,9 +246,10 @@ function parseDueTime(text: string, today: string, now: string): { due: string; 
   return null;
 }
 
-/** 有時間沒日期的放在 day（預設是今天） */
+/** 有時間、有重複但沒日期的放在 day（預設是今天） */
 function withDay(t: NewTodo, day: string): NewTodo {
-  return t.dueTime && !t.due ? { ...t, due: day } : t;
+  if (t.due || (!t.dueTime && !t.repeat)) return t;
+  return { ...t, due: t.repeat ? firstDay(t.repeat, day) : day };
 }
 
 function parseOne(text: string, today: string, now: string): NewTodo | null {
@@ -218,6 +259,7 @@ function parseOne(text: string, today: string, now: string): NewTodo | null {
   for (const tok of text.split(/\s+/).filter(Boolean)) {
     const head = tok[0];
     let due: ReturnType<typeof parseDueTime>;
+    let repeat: ReturnType<typeof parseRepeatTime>;
     let time: string | null;
     if (tok === "!" || tok === "！") {
       fields.priority = "high";
@@ -229,6 +271,9 @@ function parseOne(text: string, today: string, now: string): NewTodo | null {
       fields.dueTime = time;
     } else if ((head === "@" || head === "＠") && tok.length > 1 && (due = parseDueTime(tok.slice(1), today, now))) {
       Object.assign(fields, due);
+    } else if ((head === "@" || head === "＠") && (repeat = parseRepeatTime(tok.slice(1), today))) {
+      // 另外寫了日期的話用那一天（「@每週 @10/20」）
+      Object.assign(fields, repeat, fields.due ? { due: fields.due } : {});
     } else {
       titleParts.push(tok);
     }

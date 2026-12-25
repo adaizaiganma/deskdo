@@ -31,6 +31,7 @@ export function prepare(text: string, defaults: AddDefaults): NewTodo[] | null {
   if (steps.length > 1 && !store.canUseSteps()) return null;
   if (steps.some((s) => s.dueTime) && !store.canUseV6("time")) return null;
   if (steps.some((s) => (s.tags?.length ?? 0) > 1) && !store.canUseV6("tags")) return null;
+  if (steps.some((s) => s.repeat) && !store.canUseRepeat()) return null;
   // 只補在沒寫的步驟上
   return steps.map((s) => ({
     ...s,

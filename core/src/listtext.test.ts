@@ -23,3 +23,9 @@ test("copied lines turn back into the same to-dos when pasted", () => {
 test("completed ones are ticked and have no due date", () => {
   expect(listText([normalized({ id: "a", title: "洗碗", done: true, due: "2026-12-20" })], TODAY)).toBe("- [x] 洗碗");
 });
+
+test("repeats survive a copy and paste", () => {
+  const line = listText([normalized({ id: "a", title: "週報", due: "2026-12-28", repeat: "weekly" })], TODAY);
+  expect(line).toBe("- [ ] 週報 @12/28 @每週");
+  expect(parseQuickAdd(splitLines(line)[0], TODAY)).toEqual({ title: "週報", due: "2026-12-28", repeat: "weekly" });
+});

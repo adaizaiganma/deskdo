@@ -2,6 +2,7 @@
   import { t } from "@deskdo/core/i18n.svelte";
   import { checkProgress } from "@deskdo/core/checklist";
   import { localDate, monthDay, relativeDue, rowDue } from "@deskdo/core/dates";
+  import { repeatLabel } from "@deskdo/core/repeatlabel";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import { swipeAction, swipeAxis, swipeOffset } from "../lib/swipe";
@@ -26,7 +27,7 @@
   /** 前一步還沒完成（標籤頁、搜尋時才看得到） */
   const waitingFor = $derived(store.waiting.has(todo.id) ? store.prevOf(todo) : undefined);
   const doneOn = $derived(todo.done && todo.doneAt ? monthDay(localDate(todo.doneAt) ?? today, today) : "");
-  const hasMeta = $derived(high || low || todo.tags.length > 0 || todo.source === "email" || (!!todo.note && !todo.done) || !!doneOn || !!waitingFor);
+  const hasMeta = $derived(high || low || todo.tags.length > 0 || todo.source === "email" || (!!todo.note && !todo.done) || !!doneOn || !!waitingFor || (!!todo.repeat && !todo.done));
 
   function toggle() {
     if (sending || checking) return;
@@ -99,6 +100,7 @@
           {#if doneOn}<span>{t(`${doneOn} 完成`, `Done ${doneOn}`)}</span>{/if}
           {#if high}<span class="mi warn"><Icon name="flag" size={13} stroke={1.8} />{t("高優先", "High")}</span>{/if}
           {#if low}<span class="mi">{t("低優先", "Low")}</span>{/if}
+          {#if todo.repeat && todo.due && !todo.done}<span class="mi"><Icon name="repeat" size={13} />{repeatLabel(todo.repeat, todo.repeatOn ?? todo.due)}</span>{/if}
           {#each todo.tags as tag (tag)}<span class="mi clip">#{tag}</span>{/each}
           {#if todo.source === "email"}<span class="mi"><Icon name="mail" size={13} />Gmail</span>{/if}
           {#if todo.note && !todo.done}<span class="mi"><Icon name="note" size={13} />{progress ? `${progress.done}/${progress.total}` : t("備註", "Note")}</span>{/if}

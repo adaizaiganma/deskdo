@@ -3,6 +3,7 @@
   import { relativeDue } from "@deskdo/core/dates";
   import { pasted, prepare } from "@deskdo/core/pasted.svelte";
   import { parseSteps } from "@deskdo/core/quickadd";
+  import { repeatLabel } from "@deskdo/core/repeatlabel";
   import { store } from "@deskdo/core/store.svelte";
   import { acceptSuggestion, suggest } from "@deskdo/core/suggest";
   import { unsent } from "@deskdo/core/unsent.svelte";
@@ -92,12 +93,13 @@
   <div class="meta">
     <span class="hint" title={t("例如：交報告 #電路學 @週五 !", "e.g. Report #physics @fri !")}>
       <span><b>#</b>{t("標籤", "tag")}</span>
-      <span title={t("@今天 @週五 @下週三 @10/15 @3天後 @月底，加上 15:00 或 下午3點 指定時間", "@today @fri @nextwed @10/15 @3days @eom, add 15:00 or 3pm for a time")}><b>@</b>{t("期限", "due")}</span>
+      <span title={t("@今天 @週五 @下週三 @10/15 @3天後 @月底，加上 15:00 或 下午3點 指定時間；@每天 @每週一 @每月5號 會重複", "@today @fri @nextwed @10/15 @3days @eom, add 15:00 or 3pm for a time; @daily @everymon @monthly repeat")}><b>@</b>{t("期限", "due")}</span>
       <span><b>!</b>{t("高優先", "high")}</span>
       <span><b>~</b>{t("低優先", "low")}</span>
       <span title={t("例如：做預報 > 印預報", "e.g. Write report > Print report")}><b>&gt;</b>{t("下一步", "next step")}</span>
     </span>
     {#if due}<span class="chip"><Icon name="calendar" size={11} stroke={1.7} />{relativeDue(due, store.today, parsed?.dueTime ?? null)}</span>{/if}
+    {#if parsed?.repeat && due}<span class="chip"><Icon name="repeat" size={11} stroke={1.7} />{repeatLabel(parsed.repeat, due)}</span>{/if}
     {#each tags as tag (tag)}<span class="chip" title="#{tag}"><span class="clip">#{tag}</span></span>{/each}
     {#if parsed?.priority === "high"}<span class="chip warn">{t("高優先", "High priority")}</span>{/if}
     {#if parsed?.priority === "low"}<span class="chip low">{t("低優先", "Low priority")}</span>{/if}

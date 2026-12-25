@@ -48,10 +48,14 @@ pub struct Todo {
     pub source_ref: Option<String>,
     /// 前一步的 id；前一步還沒完成時，這一筆先不顯示（雲端版本 5 起）
     pub after_id: Option<String>,
+    /// 完成後多久再出現一次（daily、weekly…）；下一次由雲端新增（雲端版本 10 起）
+    pub repeat: Option<String>,
+    /// 這一次原定的日子；只把這一次改天時和 due 不一樣
+    pub repeat_on: Option<String>,
 }
 
 impl Todo {
-    /// 舊版雲端沒有 tags 時用 tag 補上；tag 一律是第一個標籤，沒有期限就沒有時間
+    /// 舊版雲端沒有 tags 時用 tag 補上；tag 一律是第一個標籤，沒有期限就沒有時間、不重複
     fn normalized(mut self) -> Todo {
         if self.tags.is_empty() {
             self.tags.extend(self.tag.take());
@@ -59,7 +63,9 @@ impl Todo {
         self.tag = self.tags.first().cloned();
         if self.due.is_none() {
             self.due_time = None;
+            self.repeat = None;
         }
+        self.repeat_on = self.repeat.as_ref().and(self.repeat_on.take().or_else(|| self.due.clone()));
         self
     }
 }
@@ -492,8 +498,10 @@ pub async fn add_todo(app: AppHandle, mut fields: Map<String, Value>) -> Result<
         updated_at: now,
         source: "manual".into(),
         after_id: str_field(&fields, "afterId"),
+        repeat: str_field(&fields, "repeat"),
         ..Default::default()
-    };
+    }
+    .normalized();
     {
         let mut g = s.inner.lock().unwrap();
         g.todos.push(local);
@@ -532,7 +540,7 @@ pub async fn add_todo(app: AppHandle, mut fields: Map<String, Value>) -> Result<
 
 #[tauri::command]
 pub async fn update_todo(app: AppHandle, id: String, patch: Map<String, Value>) -> Result<(), String> {
-    const ALLOWED: [&str; 9] = ["title", "due", "dueTime", "tags", "tag", "priority", "note", "done", "afterId"];
+    const ALLOWED: [&str; 10] = ["title", "due", "dueTime", "tags", "tag", "priority", "note", "done", "afterId", "repeat"];
     let mut patch: Map<String, Value> = patch.into_iter().filter(|(k, _)| ALLOWED.contains(&k.as_str())).collect();
     pair_tags(&mut patch);
     if id.starts_with("tmp-") || patch.is_empty() {
@@ -553,6 +561,10 @@ pub async fn update_todo(app: AppHandle, id: String, patch: Map<String, Value>) 
                 }
                 if let Some(done) = patch.get("done").and_then(Value::as_bool) {
                     v["doneAt"] = if done { Value::String(now_iso()) } else { Value::Null };
+                }
+                // 重複從新的期限重新算起；只改期限的話原定的日子不變（和雲端一樣）
+                if patch.contains_key("repeat") {
+                    v["repeatOn"] = v["due"].clone();
                 }
                 *t = serde_json::from_value::<Todo>(v).map_err(|e| e.to_string())?.normalized();
                 Some(old)
@@ -706,6 +718,17 @@ mod tests {
 
     fn todo(v: Value) -> Todo {
         serde_json::from_value::<Todo>(v).unwrap().normalized()
+    }
+
+    #[test]
+    fn repeating_needs_a_due_date() {
+        let t = todo(json!({ "id": "a", "due": "2030-01-07", "repeat": "weekly" }));
+        assert_eq!((t.repeat.as_deref(), t.repeat_on.as_deref()), (Some("weekly"), Some("2030-01-07")));
+        // 只延後這一次
+        let t = todo(json!({ "id": "a", "due": "2030-01-08", "repeat": "weekly", "repeatOn": "2030-01-07" }));
+        assert_eq!(t.repeat_on.as_deref(), Some("2030-01-07"));
+        let t = todo(json!({ "id": "a", "due": null, "repeat": "weekly", "repeatOn": "2030-01-07" }));
+        assert_eq!((t.repeat, t.repeat_on), (None, None));
     }
 
     fn list(titles: &[&str]) -> ApiResult {

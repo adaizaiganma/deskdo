@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { uncheckAll } from "../../core/src/checklist";
+import { nextRepeat, repeatDate, REPEATS, type Repeat } from "../../core/src/repeat";
 
 export interface Env {
   DB: D1Database;
@@ -31,12 +33,16 @@ export interface Todo {
   sourceRef: string | null;
   /** 前一步的 id；前一步還沒完成時，這一筆要等它 */
   afterId: string | null;
+  /** 完成後多久再出現一次；沒有 due 時一定是 null */
+  repeat: Repeat | null;
+  /** 這一次原定的日子（只延後這一次時和 due 不一樣） */
+  repeatOn: string | null;
 }
 
 /** 接續關係不成立（找不到前一步、會繞成圈…），訊息直接給使用者看 */
 export class ChainError extends Error {}
 
-type TodoRow = Omit<Todo, "done" | "tags"> & { done: number; tags: string | null };
+type TodoRow = Omit<Todo, "done" | "tags"> & { done: number; tags: string | null; repeatFrom: string | null };
 
 // ---------- 驗證 ----------
 
@@ -75,6 +81,7 @@ export const fields = {
   source: z.enum(["manual", "claude", "email"]),
   sourceRef: z.string().trim().min(1).max(200),
   afterId: z.string().trim().min(1).max(40),
+  repeat: z.enum(REPEATS).nullable(),
   status: z.enum(["open", "done", "all"]),
 };
 
@@ -90,6 +97,8 @@ export const addSchema = z.object({
   source: fields.source.optional(),
   sourceRef: fields.sourceRef.optional(),
   afterId: fields.afterId.optional(),
+  /** 沒有期限時忽略 */
+  repeat: fields.repeat.optional(),
 });
 export type AddInput = z.infer<typeof addSchema>;
 
@@ -106,6 +115,11 @@ export const patchSchema = z.object({
   done: z.boolean().optional(),
   /** 接在哪一筆後面；null 表示不再接在任何一筆後面 */
   afterId: fields.afterId.nullable().optional(),
+  /**
+   * 重複的日子從（新的）期限算起。只改 due、沒給 repeat 時是「只有這一次改天」，之後還是照原本的日子；
+   * 期限清掉時不再重複
+   */
+  repeat: fields.repeat.optional(),
 });
 export type PatchInput = z.infer<typeof patchSchema>;
 
@@ -166,9 +180,18 @@ function parseTags(raw: string | null, tag: string | null): string[] {
   return tag ? [tag] : [];
 }
 
-function fromRow(row: TodoRow): Todo {
+function fromRow({ repeatFrom: _, ...row }: TodoRow): Todo {
   const tags = parseTags(row.tags, row.tag);
-  return { ...row, done: row.done === 1, tags, tag: tags[0] ?? null, dueTime: row.due ? (row.dueTime ?? null) : null };
+  const repeat = row.due ? (row.repeat ?? null) : null;
+  return {
+    ...row,
+    done: row.done === 1,
+    tags,
+    tag: tags[0] ?? null,
+    dueTime: row.due ? (row.dueTime ?? null) : null,
+    repeat,
+    repeatOn: repeat ? (row.repeatOn ?? row.due) : null,
+  };
 }
 
 /** 要存的標籤：有 tags 用 tags，否則用舊版的 tag；都沒給回傳 undefined */
@@ -283,6 +306,8 @@ export async function addTodo(db: D1Database, input: AddInput): Promise<{ todo: 
     source: input.source ?? "manual",
     sourceRef: input.sourceRef ?? null,
     afterId: input.afterId ?? null,
+    repeat: input.due ? (input.repeat ?? null) : null,
+    repeatOn: input.due && input.repeat ? input.due : null,
   };
   if (todo.afterId && !(await getTodo(db, todo.afterId))) throw new ChainError("找不到要接在後面的那筆待辦");
 
@@ -290,8 +315,8 @@ export async function addTodo(db: D1Database, input: AddInput): Promise<{ todo: 
     await db.batch([
       db
         .prepare(
-          `INSERT INTO todos (id, title, done, doneAt, due, dueTime, tag, tags, priority, note, createdAt, updatedAt, source, sourceRef, afterId)
-           VALUES (?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          `INSERT INTO todos (id, title, done, doneAt, due, dueTime, tag, tags, priority, note, createdAt, updatedAt, source, sourceRef, afterId, repeat, repeatOn)
+           VALUES (?, ?, 0, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .bind(
           todo.id,
@@ -307,6 +332,8 @@ export async function addTodo(db: D1Database, input: AddInput): Promise<{ todo: 
           todo.source,
           todo.sourceRef,
           todo.afterId,
+          todo.repeat,
+          todo.repeatOn,
         ),
       db.prepare(BUMP_VERSION),
       // 前一步原本就有下一步時，插在中間：原本的下一步改接在新的這筆後面
@@ -334,8 +361,12 @@ async function findBySourceRef(db: D1Database, sourceRef: string): Promise<Todo 
   return row ? fromRow(row) : null;
 }
 
-/** 只更新有提供的欄位，避免兩邊同時改不同欄位時互相覆蓋。找不到回傳 null。 */
-export async function updateTodo(db: D1Database, id: string, patch: PatchInput): Promise<Todo | null> {
+/**
+ * 只更新有提供的欄位，避免兩邊同時改不同欄位時互相覆蓋。找不到回傳 null。
+ * 完成重複的待辦時順便新增下一次；改回未完成時把那一次收回。
+ */
+export async function updateTodo(env: Env, id: string, patch: PatchInput): Promise<Todo | null> {
+  const db = env.DB;
   const now = new Date().toISOString();
   const sets: string[] = [];
   const params: unknown[] = [];
@@ -354,6 +385,17 @@ export async function updateTodo(db: D1Database, id: string, patch: PatchInput):
     if (patch.due !== undefined) params.push(patch.due);
     if (patch.dueTime !== undefined) params.push(patch.dueTime);
   }
+  if (patch.due !== undefined || patch.repeat !== undefined) {
+    const due = patch.due !== undefined ? "?" : "due";
+    const repeat = patch.repeat !== undefined ? "?" : "repeat";
+    // 只改期限：原定的日子不變。給了 repeat：從期限重新算起
+    const on = patch.repeat !== undefined ? due : "repeatOn";
+    const given = [...(patch.due !== undefined ? [patch.due] : []), ...(patch.repeat !== undefined ? [patch.repeat] : [])];
+    sets.push(`repeat = CASE WHEN ${due} IS NULL THEN NULL ELSE ${repeat} END`);
+    params.push(...given);
+    sets.push(`repeatOn = CASE WHEN ${due} IS NULL OR ${repeat} IS NULL THEN NULL ELSE ${on} END`);
+    params.push(...given, ...(on === "?" ? [patch.due] : []));
+  }
   if (patch.due !== undefined) {
     sets.push("due = ?");
     params.push(patch.due);
@@ -370,6 +412,8 @@ export async function updateTodo(db: D1Database, id: string, patch: PatchInput):
     params.push(d, d, now);
   }
   const extra: D1PreparedStatement[] = [];
+  if (patch.done === true) extra.push(...(await repeatNext(env, id, patch, now)));
+  if (patch.done === false) extra.push(takeBackNext(db, id));
   if (patch.afterId !== undefined) {
     sets.push("afterId = ?");
     params.push(patch.afterId);
@@ -389,6 +433,45 @@ export async function updateTodo(db: D1Database, id: string, patch: PatchInput):
     ...extra,
   ]);
   const row = res.results[0];
+  return row ? fromRow(row) : null;
+}
+
+/** 完成重複的待辦時，新增下一次的語句。內容用更新後的，備註裡的檢查項目回到沒打勾，前後步驟不帶過去 */
+async function repeatNext(env: Env, id: string, patch: PatchInput, now: string): Promise<D1PreparedStatement[]> {
+  const old = await getTodo(env.DB, id);
+  // 已經完成的再標記一次完成，不會多出一筆
+  if (!old || old.done) return [];
+  const due = patch.due !== undefined ? patch.due : old.due;
+  const repeat = patch.repeat !== undefined ? patch.repeat : old.repeat;
+  if (!due || !repeat) return [];
+  const day = today(env);
+  const on = nextRepeat(repeat, patch.repeat !== undefined ? due : (old.repeatOn ?? due), due > day ? due : day);
+  const note = patch.note !== undefined ? patch.note : old.note;
+  return [
+    // repeatFrom 是唯一的：兩台裝置同時完成，或完成、復原、再完成時，都只會有一筆
+    env.DB
+      .prepare(
+        `INSERT OR IGNORE INTO todos (id, title, done, doneAt, due, dueTime, tag, tags, priority, note, createdAt, updatedAt, source, sourceRef, afterId, repeat, repeatOn, repeatFrom)
+         SELECT ?, title, 0, NULL, ?, dueTime, tag, tags, priority, ?, ?, ?, source, NULL, NULL, repeat, ?, id
+         FROM todos WHERE id = ? AND repeat IS NOT NULL`,
+      )
+      .bind(newId(), repeatDate(on), note && uncheckAll(note), now, now, on, id),
+  ];
+}
+
+/** 取消完成時，收回那時候新增的下一次；已經改過、完成，或有後續步驟的留著 */
+function takeBackNext(db: D1Database, id: string): D1PreparedStatement {
+  return db
+    .prepare(
+      `DELETE FROM todos WHERE repeatFrom = ? AND done = 0 AND updatedAt = createdAt
+       AND id NOT IN (SELECT afterId FROM todos WHERE afterId IS NOT NULL)`,
+    )
+    .bind(id);
+}
+
+/** 完成重複的待辦後新增的下一次 */
+export async function nextOccurrence(db: D1Database, id: string): Promise<Todo | null> {
+  const row = await db.prepare("SELECT * FROM todos WHERE repeatFrom = ? AND done = 0").bind(id).first<TodoRow>();
   return row ? fromRow(row) : null;
 }
 

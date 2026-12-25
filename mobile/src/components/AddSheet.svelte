@@ -4,6 +4,7 @@
   import { relativeDue } from "@deskdo/core/dates";
   import { pasted, prepare } from "@deskdo/core/pasted.svelte";
   import { parseSteps } from "@deskdo/core/quickadd";
+  import { repeatLabel } from "@deskdo/core/repeatlabel";
   import { store } from "@deskdo/core/store.svelte";
   import { acceptSuggestion, suggest } from "@deskdo/core/suggest";
   import { unsent } from "@deskdo/core/unsent.svelte";
@@ -119,6 +120,7 @@
       <span class="chip strong clip">{parsed.title}</span>
     {/if}
     {#if due}<span class="chip accent"><Icon name="calendar" size={16} />{relativeDue(due, store.today, parsed?.dueTime ?? null)}</span>{/if}
+    {#if parsed?.repeat && due}<span class="chip accent"><Icon name="repeat" size={16} />{repeatLabel(parsed.repeat, due)}</span>{/if}
     {#each tags as tag (tag)}<span class="chip clip">#{tag}</span>{/each}
     {#if parsed?.priority === "high"}<span class="chip warn"><Icon name="flag" size={14} stroke={1.8} />{t("高優先", "High priority")}</span>{/if}
     {#if parsed?.priority === "low"}<span class="chip">{t("低優先", "Low priority")}</span>{/if}

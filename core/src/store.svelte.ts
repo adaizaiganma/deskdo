@@ -3,6 +3,7 @@ import { uncheckAll } from "./checklist";
 import { isOverdue, localDate, localTime, localToday, relativeDue } from "./dates";
 import { collator, plural, t } from "./i18n.svelte";
 import type { DraftFields } from "./draft";
+import { nextDueText } from "./repeatlabel";
 import { toast } from "./toast.svelte";
 import type { Folder, NewTodo, Prefs, Snapshot, Todo, TodoPatch, UpdateInfo } from "./types";
 
@@ -53,6 +54,8 @@ class Store {
   supportsSteps = $derived((this.prefs?.cloudVersion ?? 5) >= 5);
   /** 雲端版本 6 起才有多個標籤、期限的時間 */
   supportsV6 = $derived((this.prefs?.cloudVersion ?? 6) >= 6);
+  /** 雲端版本 10 起才有重複的待辦 */
+  supportsRepeat = $derived((this.prefs?.cloudVersion ?? 10) >= 10);
   /** 雲端版本 4 起才能儲存資料夾 */
   supportsFolders = $derived((this.prefs?.cloudVersion ?? 4) >= 4);
   cloudOutdated = $derived(
@@ -122,6 +125,12 @@ class Store {
     return this.supportsV6;
   }
 
+  /** 要設成重複前先問；雲端太舊時提示更新並回傳 false */
+  canUseRepeat(): boolean {
+    if (!this.supportsRepeat) toast.error(t("重複的待辦需要先更新雲端：到「設定 → 雲端」按「更新雲端」", "Repeating to-dos need a cloud update: go to Settings → Cloud and press Update cloud"));
+    return this.supportsRepeat;
+  }
+
   /** 從雲端抓最近完成的 limit 筆，不限 30 天；失敗時已經顯示錯誤，回傳 undefined */
   listDone(limit: number) {
     return this.#call<Todo[]>("list_done", { limit });
@@ -189,12 +198,21 @@ class Store {
   /** 完成；畫面底部會出現「復原」 */
   complete(todo: Todo) {
     const next = this.nextOf.get(todo.id);
-    this.update(todo.id, { done: true });
+    // 重複的：下一次由雲端新增，同步後就會出現
+    const again = nextDueText(this.find(todo.id) ?? todo, this.today);
+    const completing = this.update(todo.id, { done: true });
     const msg = next
       ? t(`已完成「${todo.title}」，接著：${next.title}`, `Completed "${todo.title}". Next: ${next.title}`)
-      : t(`已完成「${todo.title}」`, `Completed "${todo.title}"`);
-    // 復原時可能已經在別處改回來或刪掉了
-    toast.show(msg, { undo: () => void (this.find(todo.id)?.done && this.update(todo.id, { done: false })) });
+      : again
+        ? t(`已完成「${todo.title}」，下一次：${again}`, `Completed "${todo.title}". Next one: ${again}`)
+        : t(`已完成「${todo.title}」`, `Completed "${todo.title}"`);
+    toast.show(msg, {
+      undo: async () => {
+        // 等完成先送到再改回來，雲端才會把新增的下一次收回；可能已經在別處改回來或刪掉了
+        await completing;
+        if (this.find(todo.id)?.done) this.update(todo.id, { done: false });
+      },
+    });
   }
 
   /** 把逾期的都改成今天到期；已經過了的時間拿掉（不然還是逾期），還沒到的留著。可以一次全部復原 */
@@ -250,6 +268,7 @@ class Store {
       ...(d.tags.length ? { tags: [...d.tags] } : {}),
       ...(d.priority === "normal" ? {} : { priority: d.priority }),
       ...(note ? { note } : {}),
+      ...(d.due && d.repeat ? { repeat: d.repeat } : {}),
     });
     if (copy) toast.show(t(`已複製「${title}」，現在編輯的是新的這一筆`, `Copied "${title}". You're editing the new one`));
     return copy;
@@ -276,7 +295,8 @@ class Store {
   /** 刪除；5 秒內可以復原，之後才真的送出 */
   remove(todo: Todo) {
     this.#call("delete_todo", { id: todo.id });
-    toast.show(t(`已刪除「${todo.title}」`, `Deleted "${todo.title}"`), { undo: () => this.#call("undo_delete", { id: todo.id }), undoMs: DELETE_UNDO_MS });
+    const ends = todo.repeat && !todo.done;
+    toast.show(ends ? t(`已刪除「${todo.title}」，之後也不會再重複`, `Deleted "${todo.title}". It won't repeat anymore`) : t(`已刪除「${todo.title}」`, `Deleted "${todo.title}"`), { undo: () => this.#call("undo_delete", { id: todo.id }), undoMs: DELETE_UNDO_MS });
   }
 
   /** 安裝已下載的新版；Deskdo 會關閉，裝完自動重新開啟 */

@@ -267,3 +267,26 @@ test("rowDue", () => {
   expect(rowDue("2026-10-30", TODAY)).toEqual({ count: "還有 20 天", date: "10/30", tone: "" });
   expect(rowDue("2027-01-05", TODAY)).toEqual({ count: "還有 87 天", date: "2027/1/5", tone: "" });
 });
+
+test("repeats", () => {
+  const thu = "2026-10-15";
+  const p = (s: string, day = thu) => {
+    const r = parseQuickAdd(`x ${s}`, thu, day, "12:00");
+    return [r?.title, r?.repeat, r?.due, r?.dueTime];
+  };
+  expect(p("@每天")).toEqual(["x", "daily", thu, undefined]);
+  expect(p("@每天9:00")).toEqual(["x", "daily", thu, "09:00"]);
+  expect(p("@每週一下午3點")).toEqual(["x", "weekly", "2026-10-19", "15:00"]);
+  expect(p("@隔週五")).toEqual(["x", "biweekly", "2026-10-16", undefined]);
+  expect(p("@每月5號")).toEqual(["x", "monthly", "2026-11-05", undefined]);
+  expect(p("@每年12/25")).toEqual(["x", "yearly", "2026-12-25", undefined]);
+  expect(p("@everymon")).toEqual(["x", "weekly", "2026-10-19", undefined]);
+  expect(p("@weekdays 9:00")).toEqual(["x", "weekdays", thu, "09:00"]);
+  // 另外寫了日期、或在日曆的某一天新增
+  expect(p("@每週 @10/20")).toEqual(["x", "weekly", "2026-10-20", undefined]);
+  expect(p("@10/20 @每週")).toEqual(["x", "weekly", "2026-10-20", undefined]);
+  expect(p("@平日", "2026-10-17")).toEqual(["x", "weekdays", "2026-10-19", undefined]);
+  // 看不懂的留在標題
+  expect(p("@everynextmon")).toEqual(["x @everynextmon", undefined, undefined, undefined]);
+  expect(p("@每月32號")[1]).toBeUndefined();
+});

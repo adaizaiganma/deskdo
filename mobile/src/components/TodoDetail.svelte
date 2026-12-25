@@ -8,6 +8,7 @@
   import { findLinks } from "@deskdo/core/findlinks";
   import { openLink as openUrl } from "@deskdo/core/open";
   import { parseQuickAdd } from "@deskdo/core/quickadd";
+  import { repeatChoices, repeatHint } from "@deskdo/core/repeatlabel";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import { closeOnBack } from "../lib/back.svelte";
@@ -32,6 +33,8 @@
   let dueTime = $state<string | null>(start?.dueTime ?? null);
   let tags = $state<string[]>([...(start?.tags ?? [])]);
   let priority = $state<Todo["priority"]>(start?.priority ?? "normal");
+  let repeat = $state(start?.repeat ?? null);
+  let repeatPanel = $state(false);
   const draft = start ? new Draft(start) : null;
   /** 刪掉了就不用再存 */
   let removed = false;
@@ -49,9 +52,9 @@
 
   function commit() {
     if (!store.find(id) || removed) return;
-    draft?.save({ title, note, due, dueTime, tags, priority }, (p) => store.update(id, p));
+    return draft?.save({ title, note, due, dueTime, tags, priority, repeat }, (p) => store.update(id, p));
   }
-  onDestroy(commit);
+  onDestroy(() => void commit());
 
   /** 切到同一串的另一步（詳情頁換成那一筆，這一筆先存） */
   function openOther(other: Todo) {
@@ -64,8 +67,9 @@
       store.reopen(todo);
       return;
     }
-    commit();
-    store.complete(todo);
+    // 剛改的先存好再完成：重複的待辦，下一次的內容是照雲端上的複製
+    const cur = todo;
+    void Promise.resolve(commit()).then(() => store.complete(cur));
     close();
   }
 
@@ -74,7 +78,7 @@
   async function duplicate() {
     if (copying) return;
     copying = true;
-    const copy = await store.duplicate({ title, note, due, dueTime, tags, priority });
+    const copy = await store.duplicate({ title, note, due, dueTime, tags, priority, repeat });
     copying = false;
     if (copy && ui.detail === id) ui.openTodo(copy.id);
   }
@@ -205,6 +209,7 @@
     if (step.priority === "low" && !store.canUseLow()) return;
     if (step.dueTime && !store.canUseV6("time")) return;
     if ((step.tags?.length ?? 0) > 1 && !store.canUseV6("tags")) return;
+    if (step.repeat && !store.canUseRepeat()) return;
     const sent = stepText;
     stepText = "";
     stepInput = false;
@@ -322,6 +327,20 @@
             </span>
             <span class="rlabel">{t("時間", "Time")}</span>
           </div>
+          <button class="row" onclick={() => (repeatPanel = !repeatPanel)} aria-expanded={repeatPanel}>
+            <span class="ricon"><Icon name="repeat" size={22} /></span>
+            <span class="rtext">
+              <span class="rmain" class:muted={!repeat}>{repeat ? repeatHint({ due, repeat }, todo, today) : t("不重複", "Doesn't repeat")}</span>
+            </span>
+            <span class="rlabel">{t("重複", "Repeat")}</span>
+          </button>
+          {#if repeatPanel}
+            <div class="panel">
+              {#each repeatChoices() as r (r.value)}
+                <button class="pill" class:on={repeat === r.value} aria-pressed={repeat === r.value} onclick={() => (!r.value || store.canUseRepeat()) && ((repeat = r.value), (repeatPanel = false))}>{r.label}</button>
+              {/each}
+            </div>
+          {/if}
         {/if}
 
         <!-- 標籤 -->

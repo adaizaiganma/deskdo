@@ -8,6 +8,8 @@
   import { findLinks } from "@deskdo/core/findlinks";
   import { openLink } from "@deskdo/core/open";
   import { parseQuickAdd } from "@deskdo/core/quickadd";
+  import type { Repeat } from "@deskdo/core/repeat";
+  import { repeatChoices, repeatHint, repeatLabel } from "@deskdo/core/repeatlabel";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo, TodoPatch } from "@deskdo/core/types";
   import Icon from "./Icon.svelte";
@@ -32,6 +34,7 @@
   let draftTime = $state<string | null>(null);
   let draftTags = $state<string[]>([]);
   let draftPriority = $state<Todo["priority"]>("normal");
+  let draftRepeat = $state<Repeat | null>(null);
   let titleInput = $state<HTMLInputElement>();
   let rowEl = $state<HTMLDivElement>();
   /** 展開的選單：tag = 選標籤，new = 新增下一步，link = 從現有的待辦挑一筆接在後面 */
@@ -88,6 +91,7 @@
         draftTime = todo.dueTime;
         draftTags = [...todo.tags];
         draftPriority = todo.priority;
+        draftRepeat = todo.repeat ?? null;
         panel = null;
         queueMicrotask(() => titleInput?.focus());
       } else if (!now && wasEditing) {
@@ -108,15 +112,17 @@
   function commit() {
     if (draftId !== todo.id) return;
     const id = todo.id;
-    draft?.save({ title: draftTitle, note: draftNote, due: draftDue, dueTime: draftTime, tags: draftTags, priority: draftPriority }, (p) => store.update(id, p));
+    saving = draft?.save({ title: draftTitle, note: draftNote, due: draftDue, dueTime: draftTime, tags: draftTags, priority: draftPriority, repeat: draftRepeat }, (p) => store.update(id, p));
   }
+  /** 正在存的草稿 */
+  let saving: Promise<void> | undefined;
 
   let copying = $state(false);
   /** 複製這一筆，接著編輯新的 */
   async function duplicate() {
     if (copying) return;
     copying = true;
-    const copy = await store.duplicate({ title: draftTitle, note: draftNote, due: draftDue, dueTime: draftTime, tags: draftTags, priority: draftPriority });
+    const copy = await store.duplicate({ title: draftTitle, note: draftNote, due: draftDue, dueTime: draftTime, tags: draftTags, priority: draftPriority, repeat: draftRepeat });
     copying = false;
     if (copy && editing) onedit(copy.id);
   }
@@ -129,7 +135,11 @@
     }
     checking = true;
     if (editing) onedit(null);
-    setTimeout(() => store.complete(todo), 380);
+    // 剛改的先存好再完成：重複的待辦，下一次的內容是照雲端上的複製
+    setTimeout(async () => {
+      await saving;
+      store.complete(todo);
+    }, 380);
     // 送出失敗、項目被復原時，把打勾狀態還原
     setTimeout(() => (checking = false), 2000);
   }
@@ -259,6 +269,7 @@
     if (step.priority === "low" && !store.canUseLow()) return;
     if (step.dueTime && !store.canUseV6("time")) return;
     if ((step.tags?.length ?? 0) > 1 && !store.canUseV6("tags")) return;
+    if (step.repeat && !store.canUseRepeat()) return;
     const sent = query;
     query = "";
     panel = null;
@@ -343,7 +354,7 @@
         disabled={sending}
       >
         <span class="title" class:struck={checked}>{todo.title}</span>
-        {#if high || low || todo.tags.length || todo.source === "email" || todo.note || todo.done || waitingFor}
+        {#if high || low || todo.tags.length || todo.source === "email" || todo.note || todo.done || todo.repeat || waitingFor}
           <span class="meta">
             {#if waitingFor}
               <span class="mi faint"><Icon name="link" size={12} stroke={1.5} />{t(`等「${waitingFor.title}」完成`, `After "${waitingFor.title}"`)}</span>
@@ -356,6 +367,9 @@
             {/if}
             {#if low && !todo.done}
               <span class="mi faint">{t("低優先", "Low")}</span>
+            {/if}
+            {#if todo.repeat && todo.due && !todo.done}
+              <span class="mi"><Icon name="repeat" size={12} stroke={1.5} />{repeatLabel(todo.repeat, todo.repeatOn ?? todo.due)}</span>
             {/if}
             {#each todo.tags as tag (tag)}<span class="mi tagname" title="#{tag}"><span class="clip">#{tag}</span></span>{/each}
             {#if todo.source === "email"}<span class="mi"><Icon name="mail" size={12} stroke={1.5} />Gmail</span>{/if}
@@ -437,6 +451,13 @@
               <button class="pill pick-date" onclick={pickTime} tabindex="-1">{t("指定時間", "Set time")}</button>
             {/if}
           </span>
+        </div>
+        <div class="field" role="group" aria-label={t("重複", "Repeat")}>
+          <span class="ficon"><Icon name="repeat" size={14} stroke={1.5} /></span>
+          {#each repeatChoices() as r (r.value)}
+            <button class="pill" class:on={draftRepeat === r.value} aria-pressed={draftRepeat === r.value} onclick={() => (!r.value || store.canUseRepeat()) && (draftRepeat = r.value)}>{r.label}</button>
+          {/each}
+          {#if draftRepeat}<span class="hint">{repeatHint({ due: draftDue, repeat: draftRepeat }, todo, today)}</span>{/if}
         </div>
       {/if}
       <div class="field">
@@ -714,6 +735,12 @@
   .later:hover,
   .later.on {
     color: var(--accent);
+  }
+  .hint {
+    flex-basis: 100%;
+    padding-left: 26px;
+    font-size: 12px;
+    color: var(--sub);
   }
   .postpone {
     display: flex;

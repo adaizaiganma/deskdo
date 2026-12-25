@@ -9,12 +9,14 @@ import {
   getTodo,
   listTags,
   listTodos,
+  nextOccurrence,
   openPredecessors,
   patchSchema,
   today,
   updateTodo,
   type Env,
 } from "./todos";
+import { REPEATS } from "../../core/src/repeat";
 import { getFolders } from "./folders";
 
 // MCP 的 inputSchema 會轉成 JSON Schema，所以這裡只用不含 transform 的基本型別，
@@ -29,6 +31,7 @@ const instructions = (env: Env) => `Personal to-do list of the user (UI language
 - The user may group tags into folders (list_todos returns them as "folders"). Folders are only for display, never set a folder name as a tag.
 - Write titles and notes in Traditional Chinese unless the user says otherwise.
 - To-dos can be chained into steps: "after_id" is the previous step. A step whose previous step is not done yet is hidden from the user's list (list_todos marks it waiting=true) and appears once the previous step is completed. When a task has a clear order (e.g. write the report, then print it), create the first step and add the next ones with after_id. Each step has its own due date and tag.
+- A to-do with a due date can repeat ("repeat": daily, weekdays (Mon-Fri), weekly, biweekly, monthly, yearly), counted from its due date: weekly with a Monday due date means every Monday. Completing it creates the next occurrence automatically, so add a recurring task once and never create future occurrences yourself. Deleting the open occurrence ends the series.
 - When creating to-dos from emails, set source="email" and source_ref to the Gmail message ID so that re-running never creates duplicates.`;
 
 function text(data: unknown) {
@@ -111,6 +114,7 @@ function buildServer(env: Env): McpServer {
         due_time: time.nullable().optional().describe("Due time HH:MM (24-hour) on the due date; omit for an all-day to-do"),
         tags: z.array(z.string()).optional().describe("Course names / projects"),
         tag: z.string().nullable().optional().describe("Deprecated: a single tag, same as tags=[tag]"),
+        repeat: z.enum(REPEATS).nullable().optional().describe("Repeat after completion, counted from the due date (due is required). Omit for a one-off to-do"),
         priority: z.enum(["high", "normal", "low"]).optional().describe("Default: normal"),
         note: z.string().nullable().optional().describe("Details, links, email sender/subject, etc."),
         source: z
@@ -129,6 +133,7 @@ function buildServer(env: Env): McpServer {
         title: a.title,
         due: a.due,
         dueTime: a.due_time,
+        repeat: a.repeat,
         tags: a.tags,
         tag: a.tag,
         priority: a.priority,
@@ -138,6 +143,7 @@ function buildServer(env: Env): McpServer {
         afterId: a.after_id,
       });
       if (!parsed.success) return invalid(parsed.error);
+      if (parsed.data.repeat && !parsed.data.due) return error("重複的待辦要有期限（due）");
       return chainSafe(async () => text(await addTodo(env.DB, parsed.data)));
     },
   );
@@ -149,6 +155,7 @@ function buildServer(env: Env): McpServer {
       description:
         "Update fields of a to-do. Only the fields you pass are changed; pass null to clear due/due_time/note. " +
         "tags replaces the whole list (pass [] to remove all tags). Changing due keeps the due_time; clearing due also clears due_time. " +
+        "For a repeating to-do, changing only due moves just this occurrence; pass repeat together with due to move the whole series. repeat=null (or clearing due) stops repeating. " +
         "after_id links it as the next step of another to-do (its own later steps move with it); after_id=null unlinks it.",
       inputSchema: {
         id: z.string(),
@@ -157,6 +164,7 @@ function buildServer(env: Env): McpServer {
         due_time: time.nullable().optional(),
         tags: z.array(z.string()).optional(),
         tag: z.string().nullable().optional().describe("Deprecated: same as tags=[tag]"),
+        repeat: z.enum(REPEATS).nullable().optional(),
         priority: z.enum(["high", "normal", "low"]).optional(),
         note: z.string().nullable().optional(),
         done: z.boolean().optional(),
@@ -167,7 +175,7 @@ function buildServer(env: Env): McpServer {
       const parsed = patchSchema.safeParse({ ...rest, dueTime: due_time, afterId: after_id });
       if (!parsed.success) return invalid(parsed.error);
       return chainSafe(async () => {
-        const todo = await updateTodo(env.DB, id, parsed.data);
+        const todo = await updateTodo(env, id, parsed.data);
         return todo ? text(todo) : error(`找不到待辦 id=${id}`);
       });
     },
@@ -177,7 +185,8 @@ function buildServer(env: Env): McpServer {
     "complete_todo",
     {
       title: "完成待辦",
-      description: "Mark a to-do as done (or set done=false to reopen it). Returns the next step that is now unlocked, if any.",
+      description: "Mark a to-do as done (or set done=false to reopen it). Returns the next step that is now unlocked (next) and, for a repeating to-do, the newly created next occurrence (next_occurrence). " +
+        "Reopening removes that occurrence again unless it was changed.",
       inputSchema: {
         id: z.string(),
         done: z.boolean().optional().describe("Default: true"),
@@ -185,12 +194,13 @@ function buildServer(env: Env): McpServer {
       annotations: { idempotentHint: true },
     },
     async ({ id, done }) => {
-      const todo = await updateTodo(env.DB, id, { done: done ?? true });
+      const todo = await updateTodo(env, id, { done: done ?? true });
       if (!todo) return error(`找不到待辦 id=${id}`);
       const next = todo.done
         ? await env.DB.prepare("SELECT id FROM todos WHERE afterId = ? AND done = 0").bind(id).first<{ id: string }>()
         : null;
-      return text(next ? { ...todo, next: await getTodo(env.DB, next.id) } : todo);
+      const again = todo.done && todo.repeat ? await nextOccurrence(env.DB, id) : null;
+      return text({ ...todo, ...(next ? { next: await getTodo(env.DB, next.id) } : {}), ...(again ? { next_occurrence: again } : {}) });
     },
   );
 

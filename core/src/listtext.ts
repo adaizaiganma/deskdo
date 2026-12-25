@@ -2,6 +2,7 @@ import { copyText } from "./clipboard";
 import { compareDue, monthDay } from "./dates";
 import { plural, t } from "./i18n.svelte";
 import { parseDue } from "./quickadd";
+import { repeatWord } from "./repeatlabel";
 import { toast } from "./toast.svelte";
 import type { Todo } from "./types";
 
@@ -16,7 +17,8 @@ export function listText(todos: Todo[], today: string): string {
     const day = short && parseDue(short, today) === x.due ? short : x.due;
     const due = !x.done && day ? `@${day}${x.dueTime ? ` ${x.dueTime}` : ""}` : "";
     const priority = x.done ? "" : { high: "!", low: "~", normal: "" }[x.priority];
-    return [x.done ? "- [x]" : "- [ ]", x.title, ...x.tags.map((g) => `#${g}`), due, priority].filter(Boolean).join(" ");
+    const repeat = !x.done && x.repeat ? `@${repeatWord(x.repeat)}` : "";
+    return [x.done ? "- [x]" : "- [ ]", x.title, ...x.tags.map((g) => `#${g}`), due, repeat, priority].filter(Boolean).join(" ");
   };
   const open = todos.filter((x) => !x.done).sort(compareDue);
   return [...open, ...todos.filter((x) => x.done)].map(line).join("\n");

@@ -66,3 +66,18 @@ describe("Draft", () => {
     expect(sent).toEqual([{ note: "x" }]);
   });
 });
+
+describe("repeating", () => {
+  const base = draftOf(todo({ repeat: "weekly", repeatOn: "2026-10-12" }));
+
+  test("moving it in the editor moves the whole series", () => {
+    expect(draftPatch(base, { ...base, due: "2026-10-13" })).toEqual({ due: "2026-10-13", repeat: "weekly" });
+    expect(draftPatch(base, { ...base, title: "x" })).toEqual({ title: "x" });
+  });
+
+  test("no due date, no repeat", () => {
+    expect(draftPatch(base, { ...base, due: null })).toEqual({ due: null, dueTime: null, repeat: null });
+    const once = draftOf(todo({ due: null, dueTime: null }));
+    expect(draftPatch(once, { ...once, repeat: "daily" })).toEqual({});
+  });
+});
