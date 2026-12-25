@@ -1,8 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { futureByDay, futureDays } from "./calendar";
+import { countdownsByDay, futureByDay, futureDays } from "./calendar";
 import type { Todo } from "./types";
 
 const x = (repeat: Todo["repeat"], due: string, repeatOn = due) => ({ repeat, due, repeatOn, done: false });
+
+describe("日曆上的倒數日", () => {
+  const c = (title: string, date: string, yearly = false) => ({ id: title, title, date, yearly });
+  const run = (list: ReturnType<typeof c>[], first: string, last: string) => [...countdownsByDay(list, first, last)].map(([d, l]) => [d, l.map((x) => `${x.title}${x.nth}`)]);
+
+  it("一次的在那一天，每年重複的每年都有，第一次之前沒有", () => {
+    const list = [c("期末考", "2027-01-12"), c("生日", "2005-01-12", true), c("以後", "2030-01-20", true)];
+    expect(run(list, "2026-12-28", "2027-01-31")).toEqual([["2027-01-12", ["期末考0", "生日22"]]]);
+  });
+
+  it("跨年的月份、2 月 29 日", () => {
+    expect(run([c("元旦", "2020-01-01", true)], "2026-11-30", "2027-01-03")).toEqual([["2027-01-01", ["元旦7"]]]);
+    expect(run([c("閏日", "2024-02-29", true)], "2027-02-01", "2027-02-28")).toEqual([["2027-02-28", ["閏日3"]]]);
+  });
+});
 
 describe("重複待辦之後的日子", () => {
   it("這個月剩下的每一週，不含現在這一次", () => {

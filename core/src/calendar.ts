@@ -1,4 +1,5 @@
-import { addDays } from "./dates";
+import type { Countdown } from "./countdowns.svelte";
+import { addDays, nextYearly } from "./dates";
 import { nextRepeat, repeatDate } from "./repeat";
 import type { Todo } from "./types";
 
@@ -18,6 +19,20 @@ export function futureDays(x: Pick<Todo, "due" | "repeat" | "repeatOn" | "done">
     if (after > last) return out;
     out.push(after);
   }
+}
+
+/** 日期 → 那天的倒數日（first 到 last 不超過一年）。每年重複的從第一次那年開始才有；nth 是第幾週年 */
+export function countdownsByDay(list: Countdown[], first: string, last: string): Map<string, (Countdown & { nth: number })[]> {
+  const map = new Map<string, (Countdown & { nth: number })[]>();
+  for (const c of list) {
+    const day = c.yearly ? nextYearly(c.date, first) : c.date;
+    if (day < first || day > last || day < c.date) continue;
+    const item = { ...c, nth: Number(day.slice(0, 4)) - Number(c.date.slice(0, 4)) };
+    const had = map.get(day);
+    if (had) had.push(item);
+    else map.set(day, [item]);
+  }
+  return map;
 }
 
 /** 日期 → 那天會再出現的重複待辦 */

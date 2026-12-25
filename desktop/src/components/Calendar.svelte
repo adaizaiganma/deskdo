@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { t } from "@deskdo/core/i18n.svelte";
-  import { futureByDay } from "@deskdo/core/calendar";
+  import { ordinal, t } from "@deskdo/core/i18n.svelte";
+  import { countdowns } from "@deskdo/core/countdowns.svelte";
+  import { countdownsByDay, futureByDay } from "@deskdo/core/calendar";
   import { addDays, addMonths, dayDistance, longDate, monthGrid, monthTitle, weekdayHeads } from "@deskdo/core/dates";
   import { onNewDay } from "@deskdo/core/newday.svelte";
   import { repeatLabel } from "@deskdo/core/repeatlabel";
@@ -63,6 +64,10 @@
   /** 重複的待辦之後會再出現的日子：只顯示，完成前一次才真的有 */
   const future = $derived(futureByDay(store.allOpen.filter(matches), days[0], days[days.length - 1], today));
   const dayFuture = $derived(future.get(selected) ?? []);
+
+  /** 倒數日標在日期旁邊 */
+  const marks = $derived(countdownsByDay(countdowns.list, days[0], days[days.length - 1]));
+  const dayMarks = $derived(marks.get(selected) ?? []);
 
   const dayTodos = $derived(store.allOpen.filter((t) => t.due === selected && matches(t)));
   const dayDone = $derived(store.done.filter((t) => t.due === selected && matches(t)));
@@ -211,9 +216,15 @@
         onclick={() => select(day)}
         ondblclick={() => (select(day), quickAdd?.focus())}
       >
+        <div class="top">
         <button class="num" class:today={day === today} onclick={(e) => (e.stopPropagation(), select(day))} aria-label={longDate(day)} aria-pressed={day === selected}>
           {Number(day.slice(8))}
         </button>
+        {#if marks.has(day)}
+          {@const names = marks.get(day)!.map((c) => c.title).join(t("、", ", "))}
+          <span class="mark" title={names}><Icon name="hourglass" size={11} stroke={1.5} /><span class="clip">{names}</span></span>
+        {/if}
+        </div>
           {#each items.slice(0, SHOWN) as t (t.id)}
             <button
               class="chip {tone(t)}"
@@ -239,6 +250,9 @@
     <h3>{longDate(selected)}</h3>
     <span>{dayDistance(selected, today)}</span>
   </div>
+  {#each dayMarks as c (c.id)}
+    <div class="day-mark"><Icon name="hourglass" size={14} stroke={1.5} />{c.title}{#if c.nth > 0}<small>{t(`${c.nth} 週年`, `${ordinal(c.nth)} anniversary`)}</small>{/if}</div>
+  {/each}
   <QuickAdd bind:this={quickAdd} defaultDue={selected} />
   {#key selected}
     <TodoList
@@ -345,7 +359,40 @@
   .cell.out .chip {
     opacity: 0.45;
   }
+  .top {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+  }
+  .mark {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    min-width: 0;
+    font-size: 11px;
+    color: var(--accent);
+  }
+  .mark :global(svg) {
+    flex: none;
+  }
+  .cell.out .mark {
+    opacity: 0.45;
+  }
+  .day-mark {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 10px 12px;
+    font-size: 13.5px;
+    color: var(--accent);
+  }
+  .day-mark small {
+    font-size: 12px;
+    color: var(--sub);
+  }
   .num {
+    flex: none;
     align-self: flex-start;
     min-width: 24px;
     height: 24px;
