@@ -30,7 +30,7 @@ import kotlin.concurrent.thread
 
 /**
  * 主畫面小工具，排版和電腦版的桌面小工具一樣：
- * 上面可以依資料夾、標籤篩選，清單依期限分組，點圓圈直接完成，點標題打開 App。
+ * 上面可以只看今天的、依資料夾或標籤篩選，清單依期限分組，點圓圈直接完成，點標題打開 App。
  * 完成時直接呼叫雲端的 PATCH /api/todos/:id，不需要 App 在執行；App 回到前景時會再同步。
  * App 沒在執行時，自己每 [TICK_MS] 向雲端抓一次清單（見 scheduleTick）。
  * 系統另外每 30 分鐘、重新開機和 App 更新後會叫 onUpdate（deskdo_widget_info.xml），順便把定時重新排好。
@@ -54,7 +54,7 @@ class DeskdoWidget : AppWidgetProvider() {
   override fun onDeleted(context: Context, ids: IntArray) {
     val e = prefs(context).edit()
     for (id in ids) {
-      e.remove("$id.folder").remove("$id.tag")
+      e.remove("$id.folder").remove("$id.tag").remove("$id.today")
       drawn.remove(id)
     }
     e.apply()
@@ -156,6 +156,7 @@ class DeskdoWidget : AppWidgetProvider() {
     val p = prefs(context)
     var folder = p.getString("$widgetId.folder", null)
     var tag = p.getString("$widgetId.tag", null)
+    val onlyToday = kind == "today" && !p.getBoolean("$widgetId.today", false)
     when (kind) {
       "folder" -> {
         folder = if (folder == value && tag == null) null else value
@@ -171,7 +172,7 @@ class DeskdoWidget : AppWidgetProvider() {
         tag = null
       }
     }
-    p.edit().putString("$widgetId.folder", folder).putString("$widgetId.tag", tag).apply()
+    p.edit().putString("$widgetId.folder", folder).putString("$widgetId.tag", tag).putBoolean("$widgetId.today", onlyToday).apply()
   }
 
   /** 清單裡的一列：分組標題或一筆待辦 */
@@ -329,8 +330,15 @@ class DeskdoWidget : AppWidgetProvider() {
       val pool = current?.tags ?: loose
       val tag = p.getString("$widgetId.tag", null)?.takeIf { it in pool }
 
+      // 今天到期和逾期的
+      val dueNow = open.filter { it.due != null && it.due <= today }
+      val onlyToday = p.getBoolean("$widgetId.today", false) && current == null && tag == null
+
       val chips = buildList {
-        add(Chip("all", null, tr("全部", "All"), open.size, on = current == null && tag == null))
+        add(Chip("all", null, tr("全部", "All"), open.size, on = current == null && tag == null && !onlyToday))
+        if (onlyToday || dueNow.isNotEmpty() || groups.isNotEmpty() || loose.isNotEmpty()) {
+          add(Chip("today", null, tr("今天", "Today"), dueNow.size, on = onlyToday))
+        }
         for (g in groups) {
           // 有好幾個標籤在同一個資料夾的待辦只算一次
           val n = all.count { t -> t.tags.any { it in g.tags } }
@@ -346,6 +354,7 @@ class DeskdoWidget : AppWidgetProvider() {
       val shown = when {
         tag != null -> all.filter { tag in it.tags }
         current != null -> all.filter { t -> t.tags.any { it in current.tags } }
+        onlyToday -> dueNow
         else -> open
       }
       val now = SimpleDateFormat("HH:mm", Locale.US).format(Date())
@@ -353,6 +362,7 @@ class DeskdoWidget : AppWidgetProvider() {
       val empty = when {
         tag != null -> tr("這個標籤沒有待辦", "No to-dos with this tag")
         current != null -> tr("這個資料夾沒有待辦", "No to-dos in this folder")
+        onlyToday -> tr("今天的事都做完了", "Nothing left for today")
         else -> tr("沒有待辦事項\n享受一下空白吧", "No to-dos\nEnjoy the empty space")
       }
       val overdue = open.count { isOverdue(it, today, now) }

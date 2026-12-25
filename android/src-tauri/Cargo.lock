@@ -763,7 +763,7 @@ dependencies = [
 
 [[package]]
 name = "deskdo"
-version = "1.0.45"
+version = "1.0.46"
 dependencies = [
  "deskdo-core",
  "reqwest 0.12.28",
