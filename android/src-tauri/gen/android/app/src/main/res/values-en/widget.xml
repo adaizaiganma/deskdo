@@ -4,6 +4,8 @@
     <string name="widget_title">Deskdo</string>
     <string name="widget_description">Your to-dos; tap a circle to complete one</string>
     <string name="widget_complete">Complete</string>
+    <string name="widget_refresh">Refresh</string>
+    <string name="widget_add">Add a to-do</string>
     <string name="widget_high">High</string>
     <string name="widget_low">Low</string>
     <string name="widget_note">Note</string>

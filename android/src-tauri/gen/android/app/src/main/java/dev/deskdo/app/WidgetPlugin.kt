@@ -45,8 +45,11 @@ class WidgetPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun takeOpen(invoke: Invoke) {
     val r = JSObject()
+    if (OpenRequest.view == "add") (activity as? MainActivity)?.showKeyboard()
     r.put("id", OpenRequest.todo)
     r.put("view", OpenRequest.view)
+    r.put("tag", OpenRequest.tag)
+    r.put("today", OpenRequest.today)
     OpenRequest.todo = null
     OpenRequest.view = null
     invoke.resolve(r)
@@ -85,6 +88,9 @@ class WidgetPlugin(private val activity: Activity) : Plugin(activity) {
 /** 小工具（DeskdoWidget）、通知和 App 在同一個 process，點了什麼就記在這裡，App 前端回到前景時來拿 */
 object OpenRequest {
   @Volatile var todo: String? = null
-  /** 要打開哪一頁（home、focus） */
+  /** 要打開哪一頁（home、focus）；add 是新增面板 */
   @Volatile var view: String? = null
+  /** 新增面板預設的標籤、要不要放在今天 */
+  @Volatile var tag: String? = null
+  @Volatile var today = false
 }

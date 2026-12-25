@@ -103,8 +103,12 @@ fn widget_items(todos: &[Todo]) -> Vec<Item<'_>> {
 pub struct Open {
     /// 待辦的 id
     id: Option<String>,
-    /// 哪一頁
+    /// 哪一頁；add 是新增面板
     view: Option<String>,
+    /// 新增面板預設的標籤、要不要放在今天
+    tag: Option<String>,
+    #[serde(default)]
+    today: bool,
 }
 
 /// 小工具、通知上點了什麼（WidgetPlugin.takeOpen）；要在非主執行緒呼叫，Kotlin 端在主執行緒執行

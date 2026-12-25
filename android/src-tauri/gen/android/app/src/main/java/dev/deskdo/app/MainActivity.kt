@@ -7,6 +7,7 @@ import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : TauriActivity() {
@@ -33,17 +34,21 @@ class MainActivity : TauriActivity() {
     take(intent)
   }
 
-  /** 通知點進來的：記下要打開什麼，網頁再來拿（onResume） */
+  /** 通知、小工具點進來的：記下要打開什麼，網頁再來拿（onResume） */
   private fun take(intent: Intent) {
     if (intent.action != ACTION_OPEN) return
     OpenRequest.todo = intent.getStringExtra(EXTRA_TODO)
     OpenRequest.view = intent.getStringExtra(EXTRA_VIEW)
+    OpenRequest.tag = intent.getStringExtra(EXTRA_TAG)
+    OpenRequest.today = intent.getBooleanExtra(EXTRA_TODAY, false)
   }
 
   companion object {
     const val ACTION_OPEN = "dev.deskdo.app.OPEN"
     const val EXTRA_TODO = "todo"
     const val EXTRA_VIEW = "view"
+    const val EXTRA_TAG = "tag"
+    const val EXTRA_TODAY = "today"
   }
 
   /**
@@ -69,6 +74,14 @@ class MainActivity : TauriActivity() {
       WindowInsetsCompat.CONSUMED
     }
     ViewCompat.requestApplyInsets(content)
+  }
+
+  /** 從外面直接開到新增面板：網頁自己 focus 輸入框不會跳出鍵盤（要有人點），幫它叫出來 */
+  fun showKeyboard() {
+    webView?.postDelayed({
+      webView?.requestFocus()
+      WindowCompat.getInsetsController(window, webView ?: return@postDelayed).show(WindowInsetsCompat.Type.ime())
+    }, 500)
   }
 
   private fun pushInset() {

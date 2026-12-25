@@ -124,9 +124,10 @@
     });
     // 從主畫面小工具、通知打開 App 時，打開那一筆的詳情或那一頁。剛啟動時資料可能還沒載入，等找到為止
     const openRequested = async () => {
-      const r = await invoke<{ id: string | null; view: string | null } | null>("take_open");
+      const r = await invoke<{ id: string | null; view: string | null; tag: string | null; today: boolean } | null>("take_open");
       if (!r || wizard) return;
       if (r.id) store.focus = r.id;
+      else if (r.view === "add") ui.add({ tag: r.tag, due: r.today ? store.today : null });
       else if (r.view === "home") goTab("home");
       else if (r.view) goPage(r.view);
     };
