@@ -1,10 +1,11 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
-  import { onMount, untrack } from "svelte";
+  import { onMount } from "svelte";
   import { relativeDue } from "@deskdo/core/dates";
   import { parseSteps } from "@deskdo/core/quickadd";
   import { store } from "@deskdo/core/store.svelte";
   import { acceptSuggestion, suggest } from "@deskdo/core/suggest";
+  import { unsent } from "@deskdo/core/unsent.svelte";
   import { ui } from "../lib/ui.svelte";
   import Icon from "./Icon.svelte";
   import Sheet from "./Sheet.svelte";
@@ -15,13 +16,12 @@
     defaultTag?: string | null;
     /** 沒有輸入 @期限 時使用（例如日曆上選的那一天） */
     defaultDue?: string | null;
-    /** 一開始就填好的內容（上次沒有存成功的） */
-    initial?: string;
     onclose: () => void;
   }
-  let { defaultTag = null, defaultDue = null, initial = "", onclose }: Props = $props();
+  let { defaultTag = null, defaultDue = null, onclose }: Props = $props();
 
-  let text = $state(untrack(() => initial));
+  // 字放在 unsent 裡：不小心點到外面關掉面板，下次打開還在；按「取消」才丟掉
+  const text = $derived(unsent.text);
   let input = $state<HTMLInputElement>();
 
   // 只寫時間沒寫日期時，放在預設的那天（沒有的話是今天）
@@ -44,12 +44,12 @@
   onMount(() => input?.focus());
 
   function insert(tok: string) {
-    text = (text && !/\s$/.test(text) ? `${text} ` : text) + tok;
+    unsent.text = (text && !/\s$/.test(text) ? `${text} ` : text) + tok;
     input?.focus();
   }
 
   function complete(value: string) {
-    text = acceptSuggestion(text, value);
+    unsent.text = acceptSuggestion(text, value);
     input?.focus();
   }
 
@@ -71,10 +71,19 @@
       ...(!s.tags && defaultTag ? { tags: [defaultTag] } : {}),
       ...(!s.due && defaultDue ? { due: defaultDue } : {}),
     }));
-    const retry = { tag: defaultTag, due: defaultDue, text };
-    onclose();
+    const sent = text;
+    const retry = { tag: defaultTag, due: defaultDue };
+    discard();
     // 沒有存成功（例如離線）就帶著打好的字重新打開，除非已經在新增下一筆
-    if (!(await store.addSteps(filled)) && !ui.adding) ui.add(retry);
+    if ((await store.addSteps(filled)) || ui.adding || unsent.text) return;
+    unsent.text = sent;
+    ui.add(retry);
+  }
+
+  /** 關掉面板，不留打到一半的字 */
+  function discard() {
+    unsent.text = "";
+    onclose();
   }
 
   function onKey(e: KeyboardEvent) {
@@ -90,7 +99,7 @@
     <span class="flabel">{t("待辦內容", "To-do")}</span>
     <input
       bind:this={input}
-      bind:value={text}
+      bind:value={unsent.text}
       onkeydown={onKey}
       placeholder={t("例如：期中考 #電子學 @10/22 10:10 !", "e.g. Midterm #physics @10/22 10:10 !")}
       enterkeyhint="send"
@@ -125,7 +134,7 @@
   </div>
 
   <div class="actions">
-    <button class="text-btn" onclick={onclose}>{t("取消", "Cancel")}</button>
+    <button class="text-btn" onclick={discard}>{t("取消", "Cancel")}</button>
     <button class="primary" onclick={submit} disabled={!steps}>{t("新增", "Add")}</button>
   </div>
 </Sheet>

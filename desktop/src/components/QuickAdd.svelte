@@ -4,6 +4,7 @@
   import { parseSteps } from "@deskdo/core/quickadd";
   import { store } from "@deskdo/core/store.svelte";
   import { acceptSuggestion, suggest } from "@deskdo/core/suggest";
+  import { unsent } from "@deskdo/core/unsent.svelte";
   import Icon from "./Icon.svelte";
 
   interface Props {
@@ -14,7 +15,8 @@
   }
   let { defaultTag = null, defaultDue = null }: Props = $props();
 
-  let text = $state("");
+  // 字放在 unsent 裡：換頁、切換篩選時這個輸入框會重建，打到一半的才不會不見
+  const text = $derived(unsent.text);
   let input = $state<HTMLInputElement>();
 
   // 只寫時間沒寫日期時，放在所在頁面的日期（沒有的話是今天）
@@ -27,7 +29,7 @@
   const suggestions = $derived(suggest(text, store.orderedTags));
 
   function accept(value: string) {
-    text = acceptSuggestion(text, value);
+    unsent.text = acceptSuggestion(text, value);
     input?.focus();
   }
 
@@ -49,16 +51,16 @@
       ...(!s.due && defaultDue ? { due: defaultDue } : {}),
     }));
     const sent = text;
-    text = "";
+    unsent.text = "";
     // 沒有存成功（例如離線）就把字放回來，除非已經開始打下一筆
-    if (!(await store.addSteps(filled)) && !text) text = sent;
+    if (!(await store.addSteps(filled)) && !unsent.text) unsent.text = sent;
   }
 
   function onKey(e: KeyboardEvent) {
     // 中文輸入法選字時按 Enter 不要送出
     if (e.isComposing) return;
     if (e.key === "Enter") submit();
-    if (e.key === "Escape") text = "";
+    if (e.key === "Escape") unsent.text = "";
     if (e.key === "Tab" && !e.shiftKey && suggestions.length) {
       e.preventDefault();
       accept(suggestions[0]);
@@ -69,7 +71,7 @@
 <div class="quick">
   <label class="box">
     <span class="plus"><Icon name="plus" size={16} stroke={1.8} /></span>
-    <input bind:this={input} bind:value={text} onkeydown={onKey} placeholder={t("新增待辦，按 Enter 送出", "Add a to-do, press Enter")} aria-label={t("新增待辦", "Add a to-do")} enterkeyhint="send" />
+    <input bind:this={input} bind:value={unsent.text} onkeydown={onKey} placeholder={t("新增待辦，按 Enter 送出", "Add a to-do, press Enter")} aria-label={t("新增待辦", "Add a to-do")} enterkeyhint="send" />
   </label>
   {#if suggestions.length}
     <div class="meta suggest" role="group" aria-label={t("建議", "Suggestions")}>
