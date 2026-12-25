@@ -1,5 +1,5 @@
 import { invoke, listen } from "./backend";
-import { isOverdue, localDate, localTime, localToday } from "./dates";
+import { isOverdue, localDate, localTime, localToday, relativeDue } from "./dates";
 import { collator, plural, t } from "./i18n.svelte";
 import { toast } from "./toast.svelte";
 import type { Folder, NewTodo, Prefs, Snapshot, Todo, TodoPatch, UpdateInfo } from "./types";
@@ -227,6 +227,20 @@ class Store {
       },
     });
     await moving;
+  }
+
+  /** 改到另一天（日曆拖曳、延後），時間不變；可以復原 */
+  moveTo(todo: Todo, due: string) {
+    if (todo.due === due) return;
+    const back = todo.due;
+    const moving = this.update(todo.id, { due });
+    const day = relativeDue(due, this.today);
+    toast.show(t(`「${todo.title}」改到${/^[\d週]/.test(day) ? " " : ""}${day}`, `Moved "${todo.title}" to ${day}`), {
+      undo: async () => {
+        // 等前面的送完再改回去；之後又被改過的不動
+        if ((await moving) && this.find(todo.id)?.due === due) this.update(todo.id, { due: back });
+      },
+    });
   }
 
   async reopen(todo: Todo) {

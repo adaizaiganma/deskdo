@@ -1,8 +1,9 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
-  import { addMonths, dayDistance, longDate, monthGrid, monthTitle, weekdayHeads } from "@deskdo/core/dates";
+  import { addDays, addMonths, dayDistance, longDate, monthGrid, monthTitle, weekdayHeads } from "@deskdo/core/dates";
   import { onNewDay } from "@deskdo/core/newday.svelte";
   import { store } from "@deskdo/core/store.svelte";
+  import { tick } from "svelte";
   import type { Todo } from "@deskdo/core/types";
   import Icon from "./Icon.svelte";
   import QuickAdd from "./QuickAdd.svelte";
@@ -116,9 +117,37 @@
     suppressClick = true;
     setTimeout(() => (suppressClick = false));
     if (over && over !== todo.due) {
-      store.update(todo.id, { due: over });
+      store.moveTo(todo, over);
       select(over);
     }
+  }
+
+  // ---- 鍵盤：方向鍵換日子（焦點在日曆上時），PageUp、PageDown 換月份 ----
+  let grid = $state<HTMLDivElement>();
+  const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+
+  async function gridKey(e: KeyboardEvent) {
+    const step = STEPS[e.key];
+    if (!step || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    select(addDays(selected, step));
+    await tick();
+    grid?.querySelector<HTMLElement>(`[data-day="${selected}"] .num`)?.focus();
+  }
+
+  function onWindowKey(e: KeyboardEvent) {
+    if (e.key !== "PageUp" && e.key !== "PageDown") return;
+    if ((e.target as Element | null)?.closest?.("textarea, select, input[type=date], input[type=time]")) return;
+    e.preventDefault();
+    shift(e.key === "PageUp" ? -1 : 1);
+  }
+
+  /** 「還有 N 項」：選那一天，捲到下面的完整清單 */
+  let dayHead = $state<HTMLDivElement>();
+  async function showAll(day: string) {
+    select(day);
+    await tick();
+    dayHead?.scrollIntoView({ block: "start", behavior: "smooth" });
   }
 
   // ---- 觸控螢幕：左右滑換月份 ----
@@ -142,15 +171,15 @@
   }
 </script>
 
-<svelte:window onpointermove={dragMove} onpointerup={dragEnd} onpointercancel={() => (drag = null)} />
+<svelte:window onkeydown={onWindowKey} onpointermove={dragMove} onpointerup={dragEnd} onpointercancel={() => (drag = null)} />
 
 <div class="cal" class:dragging={drag?.moved}>
   <div class="bar">
     <h2>{monthLabel}</h2>
-    <button class="icon-btn" onclick={() => shift(-1)} aria-label={t("上個月", "Previous month")} title={t("上個月", "Previous month")}>
+    <button class="icon-btn" onclick={() => shift(-1)} aria-label={t("上個月", "Previous month")} title={t("上個月（PageUp）", "Previous month (PageUp)")}>
       <span class="flip"><Icon name="chevron" size={14} /></span>
     </button>
-    <button class="icon-btn" onclick={() => shift(1)} aria-label={t("下個月", "Next month")} title={t("下個月", "Next month")}><Icon name="chevron" size={14} /></button>
+    <button class="icon-btn" onclick={() => shift(1)} aria-label={t("下個月", "Next month")} title={t("下個月（PageDown）", "Next month (PageDown)")}><Icon name="chevron" size={14} /></button>
     <button class="today-btn" onclick={goToday} disabled={month === today.slice(0, 7) && selected === today}>{t("今天", "Today")}</button>
   </div>
 
@@ -158,7 +187,9 @@
     {#each weekdayHeads() as w, i (w)}<span class:weekend={i >= 5}>{w}</span>{/each}
   </div>
 
-  <div class="grid" ontouchstart={touchStart} ontouchend={touchEnd} role="group" aria-label={monthLabel}>
+  <!-- 方向鍵的焦點在格子裡的日期按鈕上 -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <div class="grid" bind:this={grid} onkeydown={gridKey} ontouchstart={touchStart} ontouchend={touchEnd} role="group" aria-label={monthLabel}>
     {#each days as day (day)}
       {@const items = byDay.get(day) ?? []}
       <!-- 鍵盤使用者用格子裡的日期按鈕 -->
@@ -187,13 +218,13 @@
             </button>
           {/each}
           {#if items.length > SHOWN}
-            <span class="more">{t(`還有 ${items.length - SHOWN} 項`, `${items.length - SHOWN} more`)}</span>
+            <button class="more" onclick={(e) => (e.stopPropagation(), showAll(day))} title={t("看這天的全部待辦", "See everything on this day")}>{t(`還有 ${items.length - SHOWN} 項`, `${items.length - SHOWN} more`)}</button>
           {/if}
       </div>
     {/each}
   </div>
 
-  <div class="day-head">
+  <div class="day-head" bind:this={dayHead}>
     <h3>{longDate(selected)}</h3>
     <span>{dayDistance(selected, today)}</span>
   </div>
@@ -359,7 +390,14 @@
   .more {
     padding: 0 6px;
     font-size: 11px;
+    line-height: 18px;
+    text-align: left;
+    border-radius: 5px;
     color: var(--faint);
+  }
+  .more:hover {
+    background: var(--hover);
+    color: var(--accent);
   }
   .dragging,
   .dragging .chip {

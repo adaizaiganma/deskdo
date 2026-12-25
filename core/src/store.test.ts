@@ -45,6 +45,22 @@ describe("clock", () => {
   });
 });
 
+describe("moveTo", () => {
+  test("can be undone, unless it was changed again", async () => {
+    const x = normalized({ id: "a", title: "考試", due: "2030-01-08" });
+    store.snap = { ...store.snap, today: "2030-01-07", todos: [x] };
+    const sent: unknown[] = [];
+    answer((_, args) => (sent.push(args!.patch), void Object.assign(store.find("a")!, args!.patch)));
+    store.moveTo(store.find("a")!, "2030-01-12");
+    await toast.current!.undo!();
+    expect(sent).toEqual([{ due: "2030-01-12" }, { due: "2030-01-08" }]);
+    store.moveTo(store.find("a")!, "2030-01-12");
+    store.find("a")!.due = "2030-02-01";
+    await toast.current!.undo!();
+    expect(sent).toHaveLength(3);
+  });
+});
+
 describe("moveToToday", () => {
   const todo = (id: string, due: string | null, dueTime: string | null = null) => normalized({ id, title: id, due, dueTime });
 

@@ -42,6 +42,9 @@
     return map;
   });
 
+  /** 有做完的事的日子：沒有未完成的待辦時，用空心的圓點表示 */
+  const doneDays = $derived(new Set(store.done.map((t) => t.due)));
+
   const dayTodos = $derived(store.allOpen.filter((t) => t.due === selected));
   const dayDone = $derived(store.done.filter((t) => t.due === selected));
 
@@ -110,6 +113,7 @@
           <span class="num">{Number(day.slice(8))}</span>
           <span class="dots">
             {#each items.slice(0, 3) as t (t.id)}<i class={tone(t)}></i>{/each}
+            {#if !items.length && doneDays.has(day)}<i class="done"></i>{/if}
           </span>
         </button>
       {/each}
@@ -221,6 +225,10 @@
   .dots i.low,
   .dots i.waiting {
     background: var(--faint);
+  }
+  .dots i.done {
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--faint);
   }
   .day-head {
     display: flex;
