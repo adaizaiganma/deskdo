@@ -1,8 +1,12 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
   import type { Snippet } from "svelte";
+  import { copyList } from "@deskdo/core/listtext";
   import type { Todo } from "@deskdo/core/types";
+  import DoneStats from "../components/DoneStats.svelte";
   import Fab from "../components/Fab.svelte";
+  import Icon from "../components/Icon.svelte";
+  import OldDone from "../components/OldDone.svelte";
   import TodoGroups from "../components/TodoGroups.svelte";
   import TopBar from "../components/TopBar.svelte";
 
@@ -28,6 +32,7 @@
     doneLimit?: number;
     /** 已完成的依完成的日子分組 */
     byDay?: boolean;
+    byTag?: boolean;
     emptyText: string;
     today: string;
     fab?: { label?: string; onclick: () => void } | null;
@@ -49,6 +54,7 @@
     ontoggledone,
     doneLimit,
     byDay = false,
+    byTag = false,
     emptyText,
     today,
     fab = null,
@@ -68,9 +74,14 @@
   {/if}
   <div class="scroll">
     {#if sub}<p class="sub">{sub}</p>{/if}
+    {#if byDay && done}<DoneStats {done} {today} />{/if}
     {#key listKey}
-      <TodoGroups {todos} {done} {today} {showDone} {ontoggledone} {doneLimit} {byDay} {emptyText} />
+      <TodoGroups {todos} {done} {today} {showDone} {ontoggledone} {doneLimit} {byDay} {byTag} {emptyText} />
     {/key}
+    {#if (byDay ? done : todos)?.length}
+      <button class="copy" onclick={() => copyList((byDay ? done : todos) ?? [], today)}><Icon name="copy" size={16} />{t("複製這份清單", "Copy this list")}</button>
+    {/if}
+    {#if byDay}<OldDone {today} />{/if}
   </div>
   {#if fab}<Fab label={fab.label} aria={t("新增待辦", "Add a to-do")} onclick={fab.onclick} />{/if}
 </div>
@@ -82,6 +93,16 @@
     position: relative;
     display: flex;
     flex-direction: column;
+  }
+  .copy {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 44px;
+    margin: 8px auto 0;
+    padding: 0 16px;
+    font-size: 14px;
+    color: var(--sub);
   }
   .chips {
     flex: none;

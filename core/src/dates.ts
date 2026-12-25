@@ -91,6 +91,29 @@ export function nextMonday(today: string): string {
   return addDays(today, 7 - mondayIndex(today));
 }
 
+/** 編輯時可以直接點的期限；日子重複的（例如週日的「明天」和「下週一」）只留一個 */
+export function dueChoices(today: string): { label: string; value: string | null }[] {
+  const cur = mondayIndex(today);
+  const list = [
+    { label: t("今天", "Today"), value: today },
+    { label: t("明天", "Tomorrow"), value: addDays(today, 1) },
+    // 週四以前才列出這個週末，不然就是明天或已經到了
+    ...(cur <= 3 ? [{ label: t("週六", "Sat"), value: addDays(today, 5 - cur) }] : []),
+    { label: t("下週一", "Next Mon"), value: nextMonday(today) },
+    { label: t("一週後", "In a week"), value: addDays(today, 7) },
+  ];
+  return [...list.filter((c, i) => list.findIndex((x) => x.value === c.value) === i), { label: t("無期限", "No date"), value: null }];
+}
+
+/** 延後可以選的日子：都比原本的期限晚；逾期的可以改到今天（時間已經過了的除外，改了還是逾期） */
+export function postponeChoices(todo: Pick<Todo, "due" | "dueTime">, today: string, now: string): { label: string; value: string }[] {
+  return dueChoices(today).flatMap(({ label, value }) => {
+    if (!value || value === todo.due || (todo.due && value < todo.due)) return [];
+    if (value === today && (!todo.due || (todo.dueTime && todo.dueTime < now))) return [];
+    return [{ label, value }];
+  });
+}
+
 /** 快速新增預覽、編輯面板用：今天／明天 15:00／後天／週五 10/16 */
 export function relativeDue(due: string, today: string, time: string | null = null): string {
   const at = time ? ` ${time}` : "";
@@ -132,7 +155,8 @@ export function rowDue(due: string, today: string, time: string | null = null, n
 export type GroupKey = "overdue" | "today" | "tomorrow" | "week" | "later" | "none";
 
 export interface Group {
-  key: GroupKey;
+  /** 期限的分組，或 tag:標籤（依標籤分組時；沒有標籤的是 tag:） */
+  key: GroupKey | `tag:${string}`;
   label: string;
   sub: string;
   tone: "warn" | "accent" | "";
@@ -165,7 +189,7 @@ export function compareDue(a: Todo, b: Todo): number {
  * 依期限分組，只回傳有項目的組。
  * pinned：編輯中的項目先固定在原本的組，避免改期限時整列跳走
  */
-export function groupTodos(todos: Todo[], today: string, pinned?: { id: string; key: GroupKey } | null, now = ""): Group[] {
+export function groupTodos(todos: Todo[], today: string, pinned?: { id: string; key: Group["key"] } | null, now = ""): Group[] {
   const tomorrow = addDays(today, 1);
   const defs: Omit<Group, "items">[] = [
     { key: "overdue", label: t("逾期", "Overdue"), sub: "", tone: "warn" },
@@ -175,11 +199,34 @@ export function groupTodos(todos: Todo[], today: string, pinned?: { id: string; 
     { key: "later", label: t("之後", "Later"), sub: "", tone: "" },
     { key: "none", label: t("沒有期限", "No due date"), sub: "", tone: "" },
   ];
-  const buckets = new Map<GroupKey, Todo[]>(defs.map((d) => [d.key, []]));
+  const buckets = new Map<Group["key"], Todo[]>(defs.map((d) => [d.key, []]));
   for (const t of todos) buckets.get(pinned?.id === t.id ? pinned.key : groupOf(t.due, today, t.dueTime, now))!.push(t);
   return defs
     .map((d) => ({ ...d, items: buckets.get(d.key)!.sort(compareDue) }))
     .filter((g) => g.items.length > 0);
+}
+
+/**
+ * 依標籤分組，order 是標籤的順序（照資料夾），沒有標籤的在最後。
+ * 有好幾個標籤的只放在第一個標籤那一組，不會重複出現
+ */
+export function groupByTag(todos: Todo[], order: string[], pinned?: { id: string; key: Group["key"] } | null): Group[] {
+  const groups = new Map<Group["key"], Todo[]>(order.map((tag) => [`tag:${tag}`, []]));
+  groups.set("tag:", []);
+  for (const x of todos) {
+    const key = pinned?.id === x.id ? pinned.key : tagGroupOf(x);
+    // 新標籤還沒進到 order 裡的也要列出來
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key)!.push(x);
+  }
+  return [...groups].flatMap(([key, items]) => {
+    const tag = key.slice(4);
+    return items.length ? [{ key, label: tag ? `#${tag}` : t("沒有標籤", "No tags"), sub: "", tone: "" as const, items: items.sort(compareDue) }] : [];
+  });
+}
+
+export function tagGroupOf(x: Todo): Group["key"] {
+  return `tag:${x.tags[0] ?? ""}`;
 }
 
 export function localDate(iso: string | null): string | null {

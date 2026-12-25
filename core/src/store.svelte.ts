@@ -1,8 +1,14 @@
 import { invoke, listen } from "./backend";
-import { isOverdue, localDate, localTime, localToday } from "./dates";
+import { uncheckAll } from "./checklist";
+import { isOverdue, localDate, localTime, localToday, relativeDue } from "./dates";
 import { collator, plural, t } from "./i18n.svelte";
+import type { DraftFields } from "./draft";
+import { nextDueText } from "./repeatlabel";
 import { toast } from "./toast.svelte";
 import type { Folder, NewTodo, Prefs, Snapshot, Todo, TodoPatch, UpdateInfo } from "./types";
+
+/** 後端按下刪除 5 秒後才真的送出；留一點餘裕，免得按了復原卻來不及 */
+const DELETE_UNDO_MS = 4700;
 
 /** 資料都在後端（App 是 Rust 端，網頁版是 web/backend.ts）；這裡只保留最新快照，修改一律透過 invoke */
 class Store {
@@ -48,6 +54,8 @@ class Store {
   supportsSteps = $derived((this.prefs?.cloudVersion ?? 5) >= 5);
   /** 雲端版本 6 起才有多個標籤、期限的時間 */
   supportsV6 = $derived((this.prefs?.cloudVersion ?? 6) >= 6);
+  /** 雲端版本 10 起才有重複的待辦 */
+  supportsRepeat = $derived((this.prefs?.cloudVersion ?? 10) >= 10);
   /** 雲端版本 4 起才能儲存資料夾 */
   supportsFolders = $derived((this.prefs?.cloudVersion ?? 4) >= 4);
   cloudOutdated = $derived(
@@ -61,10 +69,19 @@ class Store {
     this.snap = await invoke<Snapshot>("get_state");
     this.prefs = await invoke<Prefs>("get_prefs");
     this.appUpdate = (await invoke<UpdateInfo | null>("get_update")) ?? null;
-    setInterval(() => {
-      this.#localToday = localToday();
-      this.now = localTime();
-    }, 60_000);
+    this.#tick();
+    // 電腦睡醒、App 回到前景時計時器可能停過，馬上對一次時間
+    if (typeof document !== "undefined")
+      document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && this.#tick());
+  }
+
+  #clock: ReturnType<typeof setTimeout> | undefined;
+  /** 更新日期和時間，並排在下一分鐘一開始再更新一次 */
+  #tick() {
+    clearTimeout(this.#clock);
+    this.#localToday = localToday();
+    this.now = localTime();
+    this.#clock = setTimeout(() => this.#tick(), 60_000 - (Date.now() % 60_000) + 50);
   }
 
   /** 執行指令；失敗時顯示錯誤並回傳 undefined */
@@ -106,6 +123,17 @@ class Store {
         ),
       );
     return this.supportsV6;
+  }
+
+  /** 要設成重複前先問；雲端太舊時提示更新並回傳 false */
+  canUseRepeat(): boolean {
+    if (!this.supportsRepeat) toast.error(t("重複的待辦需要先更新雲端：到「設定 → 雲端」按「更新雲端」", "Repeating to-dos need a cloud update: go to Settings → Cloud and press Update cloud"));
+    return this.supportsRepeat;
+  }
+
+  /** 從雲端抓最近完成的 limit 筆，不限 30 天；失敗時已經顯示錯誤，回傳 undefined */
+  listDone(limit: number) {
+    return this.#call<Todo[]>("list_done", { limit });
   }
 
   setFolders(folders: Folder[]) {
@@ -170,11 +198,21 @@ class Store {
   /** 完成；畫面底部會出現「復原」 */
   complete(todo: Todo) {
     const next = this.nextOf.get(todo.id);
-    this.update(todo.id, { done: true });
+    // 重複的：下一次由雲端新增，同步後就會出現
+    const again = nextDueText(this.find(todo.id) ?? todo, this.today);
+    const completing = this.update(todo.id, { done: true });
     const msg = next
       ? t(`已完成「${todo.title}」，接著：${next.title}`, `Completed "${todo.title}". Next: ${next.title}`)
-      : t(`已完成「${todo.title}」`, `Completed "${todo.title}"`);
-    toast.show(msg, { undo: () => this.update(todo.id, { done: false }) });
+      : again
+        ? t(`已完成「${todo.title}」，下一次：${again}`, `Completed "${todo.title}". Next one: ${again}`)
+        : t(`已完成「${todo.title}」`, `Completed "${todo.title}"`);
+    toast.show(msg, {
+      undo: async () => {
+        // 等完成先送到再改回來，雲端才會把新增的下一次收回；可能已經在別處改回來或刪掉了
+        await completing;
+        if (this.find(todo.id)?.done) this.update(todo.id, { done: false });
+      },
+    });
   }
 
   /** 把逾期的都改成今天到期；已經過了的時間拿掉（不然還是逾期），還沒到的留著。可以一次全部復原 */
@@ -216,14 +254,49 @@ class Store {
     await moving;
   }
 
-  reopen(todo: Todo) {
-    this.update(todo.id, { done: false });
+  /**
+   * 複製成新的一筆（內容是編輯畫面上看到的，包含還沒存的）：備註裡的檢查項目回到沒打勾，前後步驟不跟著複製。
+   * 回傳新的那一筆；沒有成功時已經顯示錯誤
+   */
+  async duplicate(d: DraftFields): Promise<Todo | undefined> {
+    const title = d.title.trim();
+    if (!title) return;
+    const note = uncheckAll(d.note.trim());
+    const copy = await this.add({
+      title,
+      ...(d.due ? { due: d.due, ...(d.dueTime ? { dueTime: d.dueTime } : {}) } : {}),
+      ...(d.tags.length ? { tags: [...d.tags] } : {}),
+      ...(d.priority === "normal" ? {} : { priority: d.priority }),
+      ...(note ? { note } : {}),
+      ...(d.due && d.repeat ? { repeat: d.repeat } : {}),
+    });
+    if (copy) toast.show(t(`已複製「${title}」，現在編輯的是新的這一筆`, `Copied "${title}". You're editing the new one`));
+    return copy;
+  }
+
+  /** 改到另一天（日曆拖曳、延後），時間不變；可以復原 */
+  moveTo(todo: Todo, due: string) {
+    if (todo.due === due) return;
+    const back = todo.due;
+    const moving = this.update(todo.id, { due });
+    const day = relativeDue(due, this.today);
+    toast.show(t(`「${todo.title}」改到${/^[\d週]/.test(day) ? " " : ""}${day}`, `Moved "${todo.title}" to ${day}`), {
+      undo: async () => {
+        // 等前面的送完再改回去；之後又被改過的不動
+        if ((await moving) && this.find(todo.id)?.due === due) this.update(todo.id, { due: back });
+      },
+    });
+  }
+
+  async reopen(todo: Todo) {
+    if (await this.update(todo.id, { done: false })) toast.show(t(`「${todo.title}」放回未完成了`, `"${todo.title}" is open again`));
   }
 
   /** 刪除；5 秒內可以復原，之後才真的送出 */
   remove(todo: Todo) {
     this.#call("delete_todo", { id: todo.id });
-    toast.show(t(`已刪除「${todo.title}」`, `Deleted "${todo.title}"`), { undo: () => this.#call("undo_delete", { id: todo.id }) });
+    const ends = todo.repeat && !todo.done;
+    toast.show(ends ? t(`已刪除「${todo.title}」，之後也不會再重複`, `Deleted "${todo.title}". It won't repeat anymore`) : t(`已刪除「${todo.title}」`, `Deleted "${todo.title}"`), { undo: () => this.#call("undo_delete", { id: todo.id }), undoMs: DELETE_UNDO_MS });
   }
 
   /** 安裝已下載的新版；Deskdo 會關閉，裝完自動重新開啟 */

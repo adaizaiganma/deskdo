@@ -1,3 +1,5 @@
+import type { Repeat } from "./repeat";
+
 export interface Todo {
   id: string; // "tmp-" 開頭表示還在送出中
   title: string;
@@ -18,6 +20,10 @@ export interface Todo {
   sourceRef: string | null;
   /** 前一步的 id；前一步還沒完成時，這一筆先不顯示（雲端版本 5 起） */
   afterId?: string | null;
+  /** 完成後多久再出現一次；沒有期限時一定是 null（雲端版本 10 起） */
+  repeat?: Repeat | null;
+  /** 這一次原定的日子；只把這一次改天時和 due 不一樣（見 repeat.ts） */
+  repeatOn?: string | null;
 }
 
 export type SyncStatus = "syncing" | "ok" | "offline" | "error";
@@ -118,7 +124,7 @@ export interface Pairing {
 
 export type Priority = "high" | "normal" | "low";
 
-export type TodoPatch = Partial<Pick<Todo, "title" | "due" | "dueTime" | "tags" | "priority" | "note" | "done" | "afterId">> & {
+export type TodoPatch = Partial<Pick<Todo, "title" | "due" | "dueTime" | "tags" | "priority" | "note" | "done" | "afterId" | "repeat">> & {
   /** @deprecated 請改用 tags */
   tag?: string | null;
 };
@@ -134,4 +140,6 @@ export interface NewTodo {
   priority?: "high" | "low";
   note?: string;
   afterId?: string;
+  /** 要有 due 才有用 */
+  repeat?: Repeat;
 }

@@ -64,7 +64,9 @@ pub fn create_main(app: &AppHandle) -> tauri::Result<()> {
         .center()
         .visible(false)
         .build()?;
-    restore_bounds(&w, shared(app).config().main_bounds);
+    let cfg = shared(app).config();
+    restore_bounds(&w, cfg.main_bounds);
+    MAXIMIZE_ON_SHOW.store(cfg.main_maximized, Ordering::Relaxed);
     #[cfg(windows)]
     {
         let ok = window_vibrancy::apply_mica(&w, None).is_ok();
@@ -131,10 +133,16 @@ fn apply_widget_backdrop(app: &AppHandle) -> bool {
     false
 }
 
+/// 上次是最大化的：第一次顯示時才最大化（視窗還藏著就最大化的話會閃一下）
+static MAXIMIZE_ON_SHOW: AtomicBool = AtomicBool::new(false);
+
 pub fn show_main(app: &AppHandle, view: Option<&str>) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
+        if MAXIMIZE_ON_SHOW.swap(false, Ordering::Relaxed) {
+            let _ = w.maximize();
+        }
         let _ = w.set_focus();
         if let Some(v) = view {
             let _ = app.emit_to("main", "navigate", v);
@@ -179,12 +187,20 @@ fn schedule_save_main(window: &Window) {
             return;
         }
         let hidden = !w.is_visible().unwrap_or(false);
-        if hidden || w.is_minimized().unwrap_or(false) || w.is_maximized().unwrap_or(false) {
+        // 還沒把上次的最大化套用回去之前，不要存成沒有最大化
+        if hidden || w.is_minimized().unwrap_or(false) || MAXIMIZE_ON_SHOW.load(Ordering::Relaxed) {
             return;
         }
+        let maximized = w.is_maximized().unwrap_or(false);
         let (Ok(p), Ok(s)) = (w.outer_position(), w.inner_size()) else { return };
         let sh = shared(w.app_handle());
         let mut c = sh.config.lock().unwrap();
+        c.main_maximized = maximized;
+        if maximized {
+            // 大小和位置留著還原時要用的
+            c.save();
+            return;
+        }
         c.main_bounds = Some([p.x, p.y, s.width as i32, s.height as i32]);
         c.save();
     });

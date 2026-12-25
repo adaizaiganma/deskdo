@@ -3,7 +3,7 @@
 注意：測試開始時會刪除所有待辦，所以只允許對本機 wrangler dev 執行。
 使用的是 .dev.vars 裡的本機測試密鑰。
 """
-import hashlib, json, os, subprocess, time, urllib.request, urllib.error
+import datetime, hashlib, json, os, subprocess, time, urllib.request, urllib.error
 
 BASE = "http://127.0.0.1:8787"
 TOKEN = "local-dev-api-token"
@@ -347,7 +347,71 @@ call("add_todo", {"title": "今天一整天", "due": day})
 err, l = call("list_todos", {"overdue": True})
 titles = [x["title"] for x in l["todos"]]
 check("今天已過" in titles and "今天一整天" not in titles, "今天時間已過的算逾期，一整天的不算")
-for x in api("GET", "/api/todos")[2]["todos"]:
-    api("DELETE", f"/api/todos/{x['id']}")
+def clear():
+    for x in api("GET", "/api/todos")[2]["todos"]:
+        api("DELETE", f"/api/todos/{x['id']}")
+
+
+def open_todos():
+    return api("GET", "/api/todos?status=open")[2]["todos"]
+
+
+def plus(n):
+    return (datetime.date.fromisoformat(day) + datetime.timedelta(days=n)).isoformat()
+
+
+clear()
+
+# --- 重複的待辦（雲端版本 10） ---
+s, _, t = api("POST", "/api/todos", {"title": "週報", "due": day, "dueTime": "17:00", "tags": ["工作"], "priority": "high",
+                                     "note": "- [x] 數字\n- [ ] 圖表", "repeat": "weekly"})
+check(s == 201 and t["repeat"] == "weekly" and t["repeatOn"] == day and "repeatFrom" not in t, "新增每週重複")
+v = api("GET", "/api/todos")[2]["version"]
+s, _, b = api("PATCH", f"/api/todos/{t['id']}", {"done": True})
+o = open_todos()
+check(b["done"] and len(o) == 1 and o[0]["due"] == plus(7) and o[0]["dueTime"] == "17:00", "完成 → 新增下週的那一次")
+n = o[0]
+check(n["id"] != t["id"] and n["tags"] == ["工作"] and n["priority"] == "high" and n["repeat"] == "weekly" and n["repeatOn"] == plus(7), "標籤、優先度、重複都帶過去")
+check(n["note"] == "- [ ] 數字\n- [ ] 圖表", "檢查項目回到沒打勾")
+check(api("GET", "/api/todos")[2]["version"] > v, "版本號有增加，其他裝置會同步到")
+api("PATCH", f"/api/todos/{t['id']}", {"done": True})
+check(len(open_todos()) == 1, "再標記一次完成不會多一筆")
+api("PATCH", f"/api/todos/{t['id']}", {"done": False})
+o = open_todos()
+check([x["id"] for x in o] == [t["id"]], "復原完成 → 下一次收回")
+api("PATCH", f"/api/todos/{t['id']}", {"done": True})
+n = open_todos()[0]
+api("PATCH", f"/api/todos/{n['id']}", {"title": "週報（改過）"})
+api("PATCH", f"/api/todos/{t['id']}", {"done": False})
+check(sorted(x["title"] for x in open_todos()) == ["週報", "週報（改過）"], "下一次已經改過 → 復原時留著")
+api("PATCH", f"/api/todos/{t['id']}", {"done": True})
+check(len(open_todos()) == 1, "留著的那一筆在，再完成也不會重複新增")
+api("PATCH", f"/api/todos/{n['id']}", {"due": plus(8)})
+api("PATCH", f"/api/todos/{n['id']}", {"done": True})
+check([x["due"] for x in open_todos()] == [plus(14)], "只把這一次延後一天 → 下一次還是原本的星期")
+n = open_todos()[0]
+s, _, b = api("PATCH", f"/api/todos/{n['id']}", {"due": plus(15), "repeat": "weekly"})
+check(b["repeatOn"] == plus(15), "期限和重複一起改 → 之後都改到那一天")
+s, _, b = api("PATCH", f"/api/todos/{n['id']}", {"repeat": None})
+check(b["repeat"] is None and b["repeatOn"] is None and b["due"] == plus(15), "不再重複")
+api("PATCH", f"/api/todos/{n['id']}", {"done": True})
+check(open_todos() == [], "不重複的完成後沒有下一次")
+s, _, b = api("POST", "/api/todos", {"title": "沒有期限", "repeat": "daily"})
+check(s == 201 and b["repeat"] is None, "沒有期限就不重複")
+s, _, b = api("PATCH", f"/api/todos/{b['id']}", {"due": "2020-01-31", "repeat": "monthly"})
+api("PATCH", f"/api/todos/{b['id']}", {"done": True})
+o = open_todos()
+check(len(o) == 1 and day < o[0]["due"] <= plus(31) and o[0]["repeatOn"].endswith("-31"), f"逾期很久的每月 31 日 → 只新增今天之後的一次 {o[0]['due']}")
+s, _, b = api("PATCH", f"/api/todos/{o[0]['id']}", {"due": None})
+check(b["repeat"] is None, "清掉期限就不再重複")
+s, _, _ = api("POST", "/api/todos", {"title": "x", "due": day, "repeat": "hourly"})
+check(s == 400, "不認得的重複 → 400")
+clear()
+err, r = call("add_todo", {"title": "吃藥", "repeat": "daily"})
+check(err, "MCP：重複的要有期限")
+err, r = call("add_todo", {"title": "吃藥", "due": day, "repeat": "daily", "source": "email", "source_ref": "msg-repeat"})
+err, r = call("complete_todo", {"id": r["todo"]["id"]})
+check(not err and r["next_occurrence"]["due"] == plus(1) and r["next_occurrence"]["sourceRef"] is None, "MCP complete_todo 回傳下一次")
+clear()
 
 print("\nALL PASSED")

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
   import { addMonths, dayDistance, longDate, monthGrid, monthTitle, weekdayHeads } from "@deskdo/core/dates";
+  import { onNewDay } from "@deskdo/core/newday.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import Fab from "../components/Fab.svelte";
@@ -41,6 +42,9 @@
     return map;
   });
 
+  /** 有做完的事的日子：沒有未完成的待辦時，用空心的圓點表示 */
+  const doneDays = $derived(new Set(store.done.map((t) => t.due)));
+
   const dayTodos = $derived(store.allOpen.filter((t) => t.due === selected));
   const dayDone = $derived(store.done.filter((t) => t.due === selected));
 
@@ -48,6 +52,13 @@
     selected = day;
     if (day.slice(0, 7) !== month) month = day.slice(0, 7);
   }
+
+  // 開著過了午夜：還停在「今天」的話跟著換到新的今天
+  onNewDay((was, now) => {
+    if (selected !== was) return;
+    selected = now;
+    if (month === was.slice(0, 7)) month = now.slice(0, 7);
+  });
 
   function goToday() {
     month = today.slice(0, 7);
@@ -102,6 +113,7 @@
           <span class="num">{Number(day.slice(8))}</span>
           <span class="dots">
             {#each items.slice(0, 3) as t (t.id)}<i class={tone(t)}></i>{/each}
+            {#if !items.length && doneDays.has(day)}<i class="done"></i>{/if}
           </span>
         </button>
       {/each}
@@ -213,6 +225,10 @@
   .dots i.low,
   .dots i.waiting {
     background: var(--faint);
+  }
+  .dots i.done {
+    background: none;
+    box-shadow: inset 0 0 0 1px var(--faint);
   }
   .day-head {
     display: flex;

@@ -16,6 +16,8 @@
   interface Props {
     /** 「已完成」展開狀態存在 localStorage 的哪個 key */
     doneKey: string;
+    /** 「今天」篩選存在哪個 key：下次打開還是只看今天 */
+    todayKey: string;
     /** 搜尋：只顯示符合的待辦 */
     matches?: (t: Todo) => boolean;
     /** 正在搜尋的字，沒有就是空字串 */
@@ -23,11 +25,13 @@
     /** 在清單底部顯示提示訊息；主視窗自己有一個，不然會出現兩個 */
     toasts?: boolean;
   }
-  let { doneKey, matches = () => true, search = "", toasts = false }: Props = $props();
+  let { doneKey, todayKey, matches = () => true, search = "", toasts = false }: Props = $props();
 
   /** 選中的資料夾；tag 是選中的標籤（可能在資料夾裡，也可能是未分類的） */
   let folder = $state<string | null>(null);
   let filter = $state<string | null>(null);
+  /** 只看今天要做的（今天到期和逾期）；和資料夾、標籤只能選一種 */
+  let todayOnly = $state(untrack(() => readFlag(todayKey)));
   let showDone = $state(untrack(() => readFlag(doneKey)));
   let quickAdd = $state<ReturnType<typeof QuickAdd>>();
 
@@ -52,8 +56,13 @@
   const loose = $derived(withCounts(store.looseTags).filter((f) => f.count > 0));
   const current = $derived(groups.find((g) => g.name === folder));
 
+  const dueNow = (t: Todo) => !!t.due && t.due <= store.today;
+  const todayCount = $derived(store.open.filter(dueNow).length);
+  /** 搜尋時全部都找 */
+  const onlyToday = $derived(todayOnly && !search);
+
   const match = (t: Todo) => (filter ? t.tags.includes(filter) : current ? t.tags.some((g) => current.all.has(g)) : true);
-  const todos = $derived((filter || current || search ? store.allOpen.filter(match) : store.open).filter(matches));
+  const todos = $derived((filter || current || search ? store.allOpen.filter(match) : onlyToday ? store.open.filter(dueNow) : store.open).filter(matches));
   // 只看今天完成的（確認剛剛勾了什麼、順手復原），完整紀錄在「全部」；搜尋時全部都找
   const done = $derived((search ? store.done : store.doneToday).filter(match).filter(matches));
 
@@ -70,21 +79,37 @@
     if (!id) return;
     untrack(() => {
       const t = store.find(id);
-      if (t && (filter || folder) && !match(t)) {
-        folder = null;
-        filter = null;
-      }
+      if (t && (((filter || folder) && !match(t)) || (todayOnly && !dueNow(t)))) showAll();
     });
   });
+
+  function setToday(on: boolean) {
+    todayOnly = on;
+    writeFlag(todayKey, on);
+  }
+
+  function showAll() {
+    folder = null;
+    filter = null;
+    if (todayOnly) setToday(false);
+  }
+
+  function pickToday() {
+    folder = null;
+    filter = null;
+    setToday(!todayOnly);
+  }
 
   function pickFolder(name: string) {
     const again = folder === name && !filter;
     folder = again ? null : name;
     filter = null;
+    if (todayOnly) setToday(false);
   }
 
   function pickTag(tag: string) {
     filter = filter === tag ? null : tag;
+    if (todayOnly) setToday(false);
   }
 
   function pickLoose(tag: string) {
@@ -114,18 +139,25 @@
     }
   }
 
+  function writeFlag(key: string, on: boolean) {
+    try {
+      localStorage.setItem(key, on ? "1" : "0");
+    } catch {}
+  }
+
   function toggleDone() {
     showDone = !showDone;
-    try {
-      localStorage.setItem(doneKey, showDone ? "1" : "0");
-    } catch {}
+    writeFlag(doneKey, showDone);
   }
 </script>
 
-{#if groups.length || loose.length}
-  <nav class="chips" aria-label={t("依資料夾或標籤篩選", "Filter by folder or tag")} use:wheelToHorizontal>
-    <button class="chip" class:on={!folder && !filter} onclick={() => ((folder = null), (filter = null))}>
+{#if groups.length || loose.length || todayOnly || todayCount}
+  <nav class="chips" aria-label={t("依期限、資料夾或標籤篩選", "Filter by due date, folder or tag")} use:wheelToHorizontal>
+    <button class="chip" class:on={!folder && !filter && !todayOnly} onclick={showAll}>
       {t("全部", "All")}<span class="n">{store.open.length}</span>
+    </button>
+    <button class="chip" class:on={todayOnly} onclick={pickToday} title={t("只看今天到期和逾期的", "Only what's due today or overdue")}>
+      {t("今天", "Today")}<span class="n">{todayCount}</span>
     </button>
     {#each groups as g (g.name)}
       <button class="chip" class:on={folder === g.name && !filter} class:open={folder === g.name} onclick={() => pickFolder(g.name)}>
@@ -168,6 +200,8 @@
             ? t("這個標籤沒有待辦", "No to-dos with this tag")
             : folder
               ? t("這個資料夾沒有待辦", "No to-dos in this folder")
+              : onlyToday
+                ? t("今天的事都做完了", "Nothing left for today")
               : t("沒有待辦事項\n享受一下空白吧", "No to-dos\nEnjoy the empty space")}
       />
     {/if}
@@ -176,7 +210,7 @@
 </div>
 
 <footer>
-  <QuickAdd bind:this={quickAdd} defaultTag={filter} />
+  <QuickAdd bind:this={quickAdd} defaultTag={filter} defaultDue={onlyToday ? store.today : null} />
 </footer>
 
 <style>

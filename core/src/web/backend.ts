@@ -65,10 +65,11 @@ export async function send(method: string, path: string, body?: unknown, etag?: 
   return { status, data, error, etag: resp.headers.get("ETag") };
 }
 
-/** 舊版雲端沒有 tags 時用 tag 補上；tag 一律是第一個標籤，沒有期限就沒有時間 */
+/** 舊版雲端沒有 tags 時用 tag 補上；tag 一律是第一個標籤，沒有期限就沒有時間、不重複 */
 export function normalized(raw: Partial<Todo> & { id: string }): Todo {
   const tags = raw.tags?.length ? [...raw.tags] : raw.tag ? [raw.tag] : [];
   const due = raw.due ?? null;
+  const repeat = due ? (raw.repeat ?? null) : null;
   return {
     title: "",
     done: false,
@@ -83,6 +84,8 @@ export function normalized(raw: Partial<Todo> & { id: string }): Todo {
     ...raw,
     due,
     dueTime: due ? (raw.dueTime ?? null) : null,
+    repeat,
+    repeatOn: repeat ? (raw.repeatOn ?? due) : null,
     tags,
     tag: tags[0] ?? null,
   };
@@ -103,7 +106,7 @@ function strField(fields: Record<string, unknown>, key: string): string | null {
   return typeof v === "string" && v.trim() ? v.trim() : null;
 }
 
-const UPDATABLE = ["title", "due", "dueTime", "tags", "tag", "priority", "note", "done", "afterId"];
+const UPDATABLE = ["title", "due", "dueTime", "tags", "tag", "priority", "note", "done", "afterId", "repeat"];
 
 interface Cache {
   today: string | null;
@@ -216,6 +219,8 @@ export class WebBackend implements Backend {
         return this.#add(args.fields ?? {});
       case "update_todo":
         return this.#update(args.id, args.patch ?? {});
+      case "list_done":
+        return this.#listDone(args.limit);
       case "delete_todo":
         return this.#delete(args.id);
       case "undo_delete":
@@ -460,6 +465,7 @@ export class WebBackend implements Backend {
         updatedAt: now,
         source: "manual",
         afterId: strField(fields, "afterId"),
+        repeat: strField(fields, "repeat") as Todo["repeat"],
       }),
     );
     this.#begin();
@@ -487,11 +493,15 @@ export class WebBackend implements Backend {
     pairTags(patch);
     if (id.startsWith("tmp-") || !Object.keys(patch).length) return;
     const i = this.#todos.findIndex((t) => t.id === id);
-    if (i < 0) throw t("找不到這筆待辦", "Can't find this to-do");
-    const old = this.#todos[i];
-    const next = { ...old, ...patch } as Todo;
-    if (typeof patch.done === "boolean") next.doneAt = patch.done ? new Date().toISOString() : null;
-    this.#todos[i] = normalized(next);
+    // 不在清單上的（太久以前完成、沒有同步的）直接送出，成功了才放進清單
+    const old = i < 0 ? null : this.#todos[i];
+    if (old) {
+      const next = { ...old, ...patch } as Todo;
+      if (typeof patch.done === "boolean") next.doneAt = patch.done ? new Date().toISOString() : null;
+      // 重複從新的期限重新算起；只改期限的話原定的日子不變（和雲端一樣）
+      if ("repeat" in patch) next.repeatOn = next.due;
+      this.#todos[i] = normalized(next);
+    }
     this.#begin();
     this.#emitState();
 
@@ -500,9 +510,22 @@ export class WebBackend implements Backend {
     const server: Todo | null = r.data && typeof r.data.id === "string" ? r.data : null;
     this.#finish(
       this.#failure(r),
-      () => server && this.#replace(id, server),
-      () => this.#replace(id, old),
+      () => {
+        if (!server) return;
+        if (old || this.#todos.some((t) => t.id === id)) this.#replace(id, server);
+        else this.#todos.push(server);
+      },
+      () => old && this.#replace(id, old),
     );
+  }
+
+  /** 最近完成的 limit 筆，不限 30 天；只給「更早完成的」看，不放進清單 */
+  async #listDone(limit: number): Promise<Todo[]> {
+    const r = await send("GET", `/api/todos?status=done&limit=${Number(limit)}`);
+    this.#checkAuth(r);
+    if (r.error) throw r.error;
+    if (!Array.isArray(r.data?.todos)) throw t("伺服器回應格式錯誤", "Unexpected server response");
+    return r.data.todos.map(normalized);
   }
 
   /** 整份取代標籤資料夾 */

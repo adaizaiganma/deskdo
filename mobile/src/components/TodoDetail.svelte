@@ -1,12 +1,14 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { fly } from "svelte/transition";
-  import { addDays, localDate, longDate, monthDay, nextMonday, relativeDue, rowDue } from "@deskdo/core/dates";
+  import { appendCheck, checkItems, continueCheck, toggleCheck } from "@deskdo/core/checklist";
+  import { dueChoices, localDate, longDate, monthDay, relativeDue, rowDue } from "@deskdo/core/dates";
   import { Draft } from "@deskdo/core/draft";
   import { findLinks } from "@deskdo/core/findlinks";
   import { openLink as openUrl } from "@deskdo/core/open";
   import { parseQuickAdd } from "@deskdo/core/quickadd";
+  import { repeatChoices, repeatHint } from "@deskdo/core/repeatlabel";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import { closeOnBack } from "../lib/back.svelte";
@@ -31,6 +33,8 @@
   let dueTime = $state<string | null>(start?.dueTime ?? null);
   let tags = $state<string[]>([...(start?.tags ?? [])]);
   let priority = $state<Todo["priority"]>(start?.priority ?? "normal");
+  let repeat = $state(start?.repeat ?? null);
+  let repeatPanel = $state(false);
   const draft = start ? new Draft(start) : null;
   /** 刪掉了就不用再存 */
   let removed = false;
@@ -48,9 +52,9 @@
 
   function commit() {
     if (!store.find(id) || removed) return;
-    draft?.save({ title, note, due, dueTime, tags, priority }, (p) => store.update(id, p));
+    return draft?.save({ title, note, due, dueTime, tags, priority, repeat }, (p) => store.update(id, p));
   }
-  onDestroy(commit);
+  onDestroy(() => void commit());
 
   /** 切到同一串的另一步（詳情頁換成那一筆，這一筆先存） */
   function openOther(other: Todo) {
@@ -63,9 +67,20 @@
       store.reopen(todo);
       return;
     }
-    commit();
-    store.complete(todo);
+    // 剛改的先存好再完成：重複的待辦，下一次的內容是照雲端上的複製
+    const cur = todo;
+    void Promise.resolve(commit()).then(() => store.complete(cur));
     close();
+  }
+
+  let copying = $state(false);
+  /** 複製這一筆，接著編輯新的（這一筆離開時會自己存） */
+  async function duplicate() {
+    if (copying) return;
+    copying = true;
+    const copy = await store.duplicate({ title, note, due, dueTime, tags, priority, repeat });
+    copying = false;
+    if (copy && ui.detail === id) ui.openTodo(copy.id);
   }
 
   function remove() {
@@ -75,15 +90,32 @@
     close();
   }
 
+  // ---- 備註裡的檢查清單 ----
+  const checks = $derived(checkItems(note));
+  let noteBox = $state<HTMLTextAreaElement>();
+
+  async function addCheck() {
+    note = appendCheck(note);
+    await tick();
+    noteBox?.focus();
+    noteBox?.setSelectionRange(note.length, note.length);
+  }
+
+  /** 在檢查項目上按 Enter，下一行接著一個新的項目 */
+  async function noteKey(e: KeyboardEvent) {
+    if (e.key !== "Enter" || e.isComposing || e.shiftKey || !noteBox || noteBox.selectionStart !== noteBox.selectionEnd) return;
+    const r = continueCheck(note, noteBox.selectionStart);
+    if (!r) return;
+    e.preventDefault();
+    note = r.note;
+    await tick();
+    noteBox.setSelectionRange(r.caret, r.caret);
+  }
+
   // ---- 期限 ----
   let duePanel = $state(false);
   const dueInfo = $derived(due ? rowDue(due, today, dueTime, store.now) : null);
-  const dueChips = $derived([
-    { label: t("今天", "Today"), value: today },
-    { label: t("明天", "Tomorrow"), value: addDays(today, 1) },
-    { label: t("下週一", "Next Mon"), value: nextMonday(today) },
-    { label: t("無期限", "No date"), value: null },
-  ]);
+  const dueChips = $derived(dueChoices(today));
   let dateInput = $state<HTMLInputElement>();
   function pickDate() {
     try {
@@ -177,6 +209,7 @@
     if (step.priority === "low" && !store.canUseLow()) return;
     if (step.dueTime && !store.canUseV6("time")) return;
     if ((step.tags?.length ?? 0) > 1 && !store.canUseV6("tags")) return;
+    if (step.repeat && !store.canUseRepeat()) return;
     const sent = stepText;
     stepText = "";
     stepInput = false;
@@ -221,6 +254,7 @@
   <header class="top">
     <button class="icon-btn" onclick={close} aria-label={t("返回", "Back")}><Icon name="back" size={24} /></button>
     <span class="grow"></span>
+    <button class="icon-btn" onclick={duplicate} disabled={copying} aria-label={t("複製成新的一筆", "Make a copy of this to-do")}><Icon name="copy" size={22} /></button>
     <button class="icon-btn" onclick={remove} aria-label={t("刪除", "Delete")}><Icon name="trash" size={22} /></button>
   </header>
 
@@ -293,6 +327,20 @@
             </span>
             <span class="rlabel">{t("時間", "Time")}</span>
           </div>
+          <button class="row" onclick={() => (repeatPanel = !repeatPanel)} aria-expanded={repeatPanel}>
+            <span class="ricon"><Icon name="repeat" size={22} /></span>
+            <span class="rtext">
+              <span class="rmain" class:muted={!repeat}>{repeat ? repeatHint({ due, repeat }, todo, today) : t("不重複", "Doesn't repeat")}</span>
+            </span>
+            <span class="rlabel">{t("重複", "Repeat")}</span>
+          </button>
+          {#if repeatPanel}
+            <div class="panel">
+              {#each repeatChoices() as r (r.value)}
+                <button class="pill" class:on={repeat === r.value} aria-pressed={repeat === r.value} onclick={() => (!r.value || store.canUseRepeat()) && ((repeat = r.value), (repeatPanel = false))}>{r.label}</button>
+              {/each}
+            </div>
+          {/if}
         {/if}
 
         <!-- 標籤 -->
@@ -360,8 +408,14 @@
         <label class="row static top-align">
           <span class="ricon"><Icon name="note" size={22} /></span>
           <span class="sr">{t("備註", "Note")}</span>
-          <textarea class="note" placeholder={t("加上備註", "Add a note")} bind:value={note} onblur={commit}></textarea>
+          <textarea class="note" bind:this={noteBox} placeholder={t("加上備註", "Add a note")} bind:value={note} onkeydown={noteKey} onblur={commit}></textarea>
         </label>
+        <div class="checks">
+          {#each checks as c (c.line)}
+            <label class:did={c.done}><input type="checkbox" checked={c.done} onchange={() => (note = toggleCheck(note, c.line))} /><span>{c.text}</span></label>
+          {/each}
+          <button class="pill" onclick={addCheck}><Icon name="plus" size={14} stroke={1.8} />{t("檢查項目", "Checklist item")}</button>
+        </div>
         {#if links.length}
           <div class="links">
             {#each links as l (l.url)}
@@ -674,6 +728,34 @@
   .step-input::placeholder,
   .search::placeholder {
     color: var(--faint);
+  }
+  .checks {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 4px 24px 4px 60px;
+  }
+  .checks label {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 44px;
+    padding: 6px 0;
+    font-size: 15px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .checks input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+  .checks .did {
+    color: var(--faint);
+    text-decoration: line-through;
   }
   .links {
     display: flex;

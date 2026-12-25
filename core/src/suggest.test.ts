@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { parseDue } from "./quickadd";
+import { parseQuickAdd } from "./quickadd";
 import { acceptSuggestion, suggest } from "./suggest";
 
 const TAGS = ["微積分", "微處理機", "普物", "大一微積分"];
@@ -19,10 +19,10 @@ describe("suggest", () => {
   });
 
   test("every suggested date can be parsed", () => {
-    for (const q of ["", "今", "週", "下", "月", "3", "31", "大"]) {
+    for (const q of ["", "今", "週", "下", "下下", "半", "月", "3", "31", "大"]) {
       const words = suggest(`x @${q}`, [], 99);
       expect(words.length).toBeGreaterThan(0);
-      for (const w of words) expect(parseDue(w.slice(1), "2026-10-10"), w).not.toBeNull();
+      for (const w of words) expect(parseQuickAdd(`x ${w}`, "2026-10-10")?.due, w).toBeTruthy();
     }
   });
 

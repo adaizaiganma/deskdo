@@ -1,13 +1,17 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
+  import { checkProgress } from "@deskdo/core/checklist";
   import { localDate, monthDay, relativeDue, rowDue } from "@deskdo/core/dates";
+  import { repeatLabel } from "@deskdo/core/repeatlabel";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
+  import { swipeAction, swipeAxis, swipeOffset } from "../lib/swipe";
   import { ui } from "../lib/ui.svelte";
   import Icon from "./Icon.svelte";
 
-  /** 清單上的一筆：左邊勾選，點其他地方打開詳情 */
-  let { todo, today }: { todo: Todo; today: string } = $props();
+  /** 清單上的一筆：左邊勾選，點其他地方打開詳情；往右滑完成、往左滑延後 */
+  /** old：「更早完成的」，沒有同步到這台裝置，不能打開詳情，只能放回未完成 */
+  let { todo, today, old = false }: { todo: Todo; today: string; old?: boolean } = $props();
 
   /** 勾選後先播完打勾動畫，再真的標記完成 */
   let checking = $state(false);
@@ -17,11 +21,13 @@
   const low = $derived(todo.priority === "low" && !todo.done);
   const due = $derived(!todo.done && todo.due ? rowDue(todo.due, today, todo.dueTime, store.now) : null);
   const checked = $derived(todo.done || checking);
+  /** 備註裡有檢查清單時，顯示做到第幾項 */
+  const progress = $derived(checkProgress(todo.note));
   const next = $derived(todo.done ? undefined : store.nextOf.get(todo.id));
   /** 前一步還沒完成（標籤頁、搜尋時才看得到） */
   const waitingFor = $derived(store.waiting.has(todo.id) ? store.prevOf(todo) : undefined);
   const doneOn = $derived(todo.done && todo.doneAt ? monthDay(localDate(todo.doneAt) ?? today, today) : "");
-  const hasMeta = $derived(high || low || todo.tags.length > 0 || todo.source === "email" || (!!todo.note && !todo.done) || !!doneOn || !!waitingFor);
+  const hasMeta = $derived(high || low || todo.tags.length > 0 || todo.source === "email" || (!!todo.note && !todo.done) || !!doneOn || !!waitingFor || (!!todo.repeat && !todo.done));
 
   function toggle() {
     if (sending || checking) return;
@@ -34,9 +40,45 @@
     // 送出失敗、項目被復原時，把打勾狀態還原
     setTimeout(() => (checking = false), 2000);
   }
+
+  // ---- 左右滑（詳情頁裡也能做一樣的事，不能滑的人不會少功能） ----
+  const swipable = $derived(!todo.done && !sending && !old);
+  let start: { x: number; y: number } | null = null;
+  let axis: "x" | "y" | null = null;
+  let offset = $state(0);
+  let dragging = $state(false);
+  const action = $derived(swipeAction(offset));
+
+  function touchStart(e: TouchEvent) {
+    start = swipable && !checking && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY } : null;
+    axis = null;
+  }
+  function touchMove(e: TouchEvent) {
+    if (!start) return;
+    const dx = e.touches[0].clientX - start.x;
+    axis ??= swipeAxis(dx, e.touches[0].clientY - start.y);
+    if (axis !== "x") return;
+    dragging = true;
+    offset = swipeOffset(dx);
+  }
+  function touchEnd(e: TouchEvent) {
+    // 系統的返回手勢、第二根手指會變成 touchcancel，不算數
+    const act = e.type === "touchend" && dragging ? action : null;
+    start = null;
+    dragging = false;
+    offset = 0;
+    if (act === "done") toggle();
+    else if (act === "later") ui.postponing = todo.id;
+  }
 </script>
 
-<div class="item" class:done={todo.done} class:sending class:low class:waiting={!!waitingFor} data-row={todo.id}>
+<div class="swipe" role="presentation" ontouchstart={touchStart} ontouchmove={touchMove} ontouchend={touchEnd} ontouchcancel={touchEnd}>
+{#if offset}
+  <div class="under" class:later={offset < 0} class:ready={!!action} aria-hidden="true">
+    <Icon name={offset > 0 ? "check" : "clock"} size={20} stroke={1.8} />{offset > 0 ? t("完成", "Done") : todo.due ? t("延後", "Postpone") : t("排期限", "Set date")}
+  </div>
+{/if}
+<div class="item" class:dragging class:done={todo.done} class:sending class:low class:waiting={!!waitingFor} data-row={todo.id} style:transform={offset ? `translateX(${offset}px)` : null}>
   <button
     class="chk"
     onclick={toggle}
@@ -49,7 +91,7 @@
       </svg>
     </span>
   </button>
-  <button class="body" onclick={() => ui.openTodo(todo.id)} disabled={sending}>
+  <button class="body" onclick={() => ui.openTodo(todo.id)} disabled={sending || old}>
     <span class="text">
       <span class="title" class:struck={checked}>{todo.title}</span>
       {#if hasMeta}
@@ -58,9 +100,10 @@
           {#if doneOn}<span>{t(`${doneOn} 完成`, `Done ${doneOn}`)}</span>{/if}
           {#if high}<span class="mi warn"><Icon name="flag" size={13} stroke={1.8} />{t("高優先", "High")}</span>{/if}
           {#if low}<span class="mi">{t("低優先", "Low")}</span>{/if}
+          {#if todo.repeat && todo.due && !todo.done}<span class="mi"><Icon name="repeat" size={13} />{repeatLabel(todo.repeat, todo.repeatOn ?? todo.due)}</span>{/if}
           {#each todo.tags as tag (tag)}<span class="mi clip">#{tag}</span>{/each}
           {#if todo.source === "email"}<span class="mi"><Icon name="mail" size={13} />Gmail</span>{/if}
-          {#if todo.note && !todo.done}<span class="mi"><Icon name="note" size={13} />{t("備註", "Note")}</span>{/if}
+          {#if todo.note && !todo.done}<span class="mi"><Icon name="note" size={13} />{progress ? `${progress.done}/${progress.total}` : t("備註", "Note")}</span>{/if}
         </span>
       {/if}
       {#if next}
@@ -75,8 +118,42 @@
     {/if}
   </button>
 </div>
+</div>
 
 <style>
+  /* 上下捲還是交給瀏覽器，左右由上面的程式處理 */
+  .swipe {
+    position: relative;
+    overflow: hidden;
+    touch-action: pan-y;
+  }
+  .under {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 20px;
+    font-size: 14px;
+    font-weight: 500;
+    color: var(--sub);
+    background: var(--hover);
+  }
+  .under.later {
+    justify-content: flex-end;
+  }
+  .under.ready {
+    background: var(--accent-container);
+    color: var(--on-accent-container);
+  }
+  .item {
+    position: relative;
+    background: var(--row-bg, var(--bg));
+    transition: transform 0.18s ease-out;
+  }
+  .item.dragging {
+    transition: none;
+  }
   .item {
     display: flex;
     align-items: flex-start;

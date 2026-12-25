@@ -1,7 +1,7 @@
 {
   "name": "deskdo",
   "private": true,
-  "version": "1.0.11",
+  "version": "1.0.32",
   "type": "module",
   "exports": {
     "./lib/*": "./src/lib/*.ts",

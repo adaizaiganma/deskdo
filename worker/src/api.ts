@@ -143,7 +143,7 @@ async function handleTodos(req: Request, env: Env, url: URL, id: string | undefi
   if (req.method === "PATCH") {
     const parsed = patchSchema.safeParse(await readJson(req));
     if (!parsed.success) return badRequest(parsed.error);
-    const todo = await updateTodo(env.DB, id, parsed.data);
+    const todo = await updateTodo(env, id, parsed.data);
     return todo ? json(todo) : notFound();
   }
   if (req.method === "DELETE") {

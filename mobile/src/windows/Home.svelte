@@ -446,6 +446,7 @@
     color: var(--sub);
   }
   .dlist {
+    --row-bg: var(--c-high);
     min-height: 0;
     overflow-y: auto;
     padding-bottom: 4px;

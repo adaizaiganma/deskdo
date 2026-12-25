@@ -48,10 +48,14 @@ pub struct Todo {
     pub source_ref: Option<String>,
     /// 前一步的 id；前一步還沒完成時，這一筆先不顯示（雲端版本 5 起）
     pub after_id: Option<String>,
+    /// 完成後多久再出現一次（daily、weekly…）；下一次由雲端新增（雲端版本 10 起）
+    pub repeat: Option<String>,
+    /// 這一次原定的日子；只把這一次改天時和 due 不一樣
+    pub repeat_on: Option<String>,
 }
 
 impl Todo {
-    /// 舊版雲端沒有 tags 時用 tag 補上；tag 一律是第一個標籤，沒有期限就沒有時間
+    /// 舊版雲端沒有 tags 時用 tag 補上；tag 一律是第一個標籤，沒有期限就沒有時間、不重複
     fn normalized(mut self) -> Todo {
         if self.tags.is_empty() {
             self.tags.extend(self.tag.take());
@@ -59,7 +63,9 @@ impl Todo {
         self.tag = self.tags.first().cloned();
         if self.due.is_none() {
             self.due_time = None;
+            self.repeat = None;
         }
+        self.repeat_on = self.repeat.as_ref().and(self.repeat_on.take().or_else(|| self.due.clone()));
         self
     }
 }
@@ -96,6 +102,44 @@ pub struct Snapshot {
     pub status: &'static str,
     pub message: String,
     pub last_sync: Option<String>,
+}
+
+/// 系統匣要顯示的數字
+#[derive(Debug, Default, PartialEq)]
+pub struct DueCounts {
+    pub open: usize,
+    /// 今天到期、還沒過期的
+    pub today: usize,
+    pub overdue: usize,
+    /// 今天接下來有時間的那一筆
+    pub next: Option<(String, String)>,
+}
+
+impl Snapshot {
+    /// 現在的時間 HH:MM 由本機決定
+    pub fn due_counts(&self) -> DueCounts {
+        self.due_counts_at(&chrono::Local::now().format("%H:%M").to_string())
+    }
+
+    /// 和介面的算法一樣：今天到期而且時間已經過了的算逾期；前一步還沒完成的步驟還不能做，不算進去
+    fn due_counts_at(&self, now: &str) -> DueCounts {
+        let open_ids: HashSet<&str> = self.todos.iter().filter(|t| !t.done).map(|t| t.id.as_str()).collect();
+        let mut c = DueCounts::default();
+        for t in self.todos.iter().filter(|t| !t.done && !t.after_id.as_deref().is_some_and(|p| open_ids.contains(p))) {
+            c.open += 1;
+            let Some(due) = t.due.as_deref() else { continue };
+            let time = t.due_time.as_deref();
+            if due < self.today.as_str() || (due == self.today && time.is_some_and(|x| x < now)) {
+                c.overdue += 1;
+            } else if due == self.today {
+                c.today += 1;
+                if let Some(time) = time.filter(|x| c.next.as_ref().is_none_or(|(n, _)| *x < n.as_str())) {
+                    c.next = Some((time.into(), t.title.clone()));
+                }
+            }
+        }
+        c
+    }
 }
 
 pub struct Inner {
@@ -454,8 +498,10 @@ pub async fn add_todo(app: AppHandle, mut fields: Map<String, Value>) -> Result<
         updated_at: now,
         source: "manual".into(),
         after_id: str_field(&fields, "afterId"),
+        repeat: str_field(&fields, "repeat"),
         ..Default::default()
-    };
+    }
+    .normalized();
     {
         let mut g = s.inner.lock().unwrap();
         g.todos.push(local);
@@ -494,7 +540,7 @@ pub async fn add_todo(app: AppHandle, mut fields: Map<String, Value>) -> Result<
 
 #[tauri::command]
 pub async fn update_todo(app: AppHandle, id: String, patch: Map<String, Value>) -> Result<(), String> {
-    const ALLOWED: [&str; 9] = ["title", "due", "dueTime", "tags", "tag", "priority", "note", "done", "afterId"];
+    const ALLOWED: [&str; 10] = ["title", "due", "dueTime", "tags", "tag", "priority", "note", "done", "afterId", "repeat"];
     let mut patch: Map<String, Value> = patch.into_iter().filter(|(k, _)| ALLOWED.contains(&k.as_str())).collect();
     pair_tags(&mut patch);
     if id.starts_with("tmp-") || patch.is_empty() {
@@ -504,16 +550,26 @@ pub async fn update_todo(app: AppHandle, id: String, patch: Map<String, Value>) 
     let cfg = s.config();
     let old = {
         let mut g = s.inner.lock().unwrap();
-        let t = g.todos.iter_mut().find(|t| t.id == id).ok_or(tr("找不到這筆待辦", "Can't find this to-do"))?;
-        let old = t.clone();
-        let mut v = serde_json::to_value(&*t).map_err(|e| e.to_string())?;
-        for (k, val) in &patch {
-            v[k.as_str()] = val.clone();
-        }
-        if let Some(done) = patch.get("done").and_then(Value::as_bool) {
-            v["doneAt"] = if done { Value::String(now_iso()) } else { Value::Null };
-        }
-        *t = serde_json::from_value::<Todo>(v).map_err(|e| e.to_string())?.normalized();
+        // 不在清單上的（太久以前完成、沒有同步的）直接送出，成功了才放進清單
+        let old = match g.todos.iter_mut().find(|t| t.id == id) {
+            None => None,
+            Some(t) => {
+                let old = t.clone();
+                let mut v = serde_json::to_value(&*t).map_err(|e| e.to_string())?;
+                for (k, val) in &patch {
+                    v[k.as_str()] = val.clone();
+                }
+                if let Some(done) = patch.get("done").and_then(Value::as_bool) {
+                    v["doneAt"] = if done { Value::String(now_iso()) } else { Value::Null };
+                }
+                // 重複從新的期限重新算起；只改期限的話原定的日子不變（和雲端一樣）
+                if patch.contains_key("repeat") {
+                    v["repeatOn"] = v["due"].clone();
+                }
+                *t = serde_json::from_value::<Todo>(v).map_err(|e| e.to_string())?.normalized();
+                Some(old)
+            }
+        };
         g.begin();
         old
     };
@@ -529,12 +585,35 @@ pub async fn update_todo(app: AppHandle, id: String, patch: Map<String, Value>) 
         &app,
         fail,
         move |g| {
-            if let Some(t) = server {
+            let Some(t) = server else { return };
+            if g.todos.iter().any(|x| x.id == id) {
                 g.replace(&id, Some(t));
+            } else {
+                g.todos.push(t);
             }
         },
-        move |g| g.replace(&id2, Some(old)),
+        move |g| {
+            if let Some(old) = old {
+                g.replace(&id2, Some(old));
+            }
+        },
     )
+}
+
+/// 最近完成的 limit 筆，不限 30 天；只給「更早完成的」看，不放進清單
+#[tauri::command]
+pub async fn list_done(app: AppHandle, limit: u32) -> Result<Vec<Todo>, String> {
+    let s = shared(&app);
+    let path = format!("/api/todos?status=done&limit={limit}");
+    let r = api::send(&s.client, &s.config(), Method::GET, &path, None, None).await;
+    if let Some(e) = r.error {
+        return Err(e);
+    }
+    let todos = r.data.and_then(|mut d| d.get_mut("todos").map(Value::take));
+    let todos: Vec<Todo> = todos
+        .and_then(|v| serde_json::from_value(v).ok())
+        .ok_or(tr("伺服器回應格式錯誤", "Unexpected server response"))?;
+    Ok(todos.into_iter().map(Todo::normalized).collect())
 }
 
 /// 整份取代標籤資料夾
@@ -641,6 +720,17 @@ mod tests {
         serde_json::from_value::<Todo>(v).unwrap().normalized()
     }
 
+    #[test]
+    fn repeating_needs_a_due_date() {
+        let t = todo(json!({ "id": "a", "due": "2030-01-07", "repeat": "weekly" }));
+        assert_eq!((t.repeat.as_deref(), t.repeat_on.as_deref()), (Some("weekly"), Some("2030-01-07")));
+        // 只延後這一次
+        let t = todo(json!({ "id": "a", "due": "2030-01-08", "repeat": "weekly", "repeatOn": "2030-01-07" }));
+        assert_eq!(t.repeat_on.as_deref(), Some("2030-01-07"));
+        let t = todo(json!({ "id": "a", "due": null, "repeat": "weekly", "repeatOn": "2030-01-07" }));
+        assert_eq!((t.repeat, t.repeat_on), (None, None));
+    }
+
     fn list(titles: &[&str]) -> ApiResult {
         let todos: Vec<Value> = titles.iter().map(|t| json!({ "id": t, "title": t })).collect();
         ApiResult { status: 200, data: Some(json!({ "today": "2030-01-01", "todos": todos })), error: None, etag: Some("e".into()) }
@@ -688,6 +778,25 @@ mod tests {
         assert_eq!(t.tags, ["微積分"]);
         assert_eq!(t.tag.as_deref(), Some("微積分"));
         assert_eq!(t.due_time, None);
+    }
+
+    #[test]
+    fn a_time_that_has_passed_today_counts_as_overdue() {
+        let mut g = Inner::new(Cache::default());
+        g.todos = vec![
+            todo(json!({ "id": "a", "due": "2030-01-09" })),
+            todo(json!({ "id": "b", "due": "2030-01-10", "dueTime": "09:00" })),
+            todo(json!({ "id": "c", "title": "開會", "due": "2030-01-10", "dueTime": "14:00" })),
+            todo(json!({ "id": "d", "title": "晚餐", "due": "2030-01-10", "dueTime": "18:00" })),
+            todo(json!({ "id": "e", "due": "2030-01-10" })),
+            todo(json!({ "id": "f", "due": "2030-01-10", "afterId": "e" })),
+            todo(json!({ "id": "g" })),
+            todo(json!({ "id": "h", "due": "2030-01-01", "done": true })),
+        ];
+        let mut snap = g.snapshot();
+        snap.today = "2030-01-10".into();
+        let want = DueCounts { open: 6, today: 3, overdue: 2, next: Some(("14:00".into(), "開會".into())) };
+        assert_eq!(snap.due_counts_at("12:00"), want);
     }
 
     #[test]

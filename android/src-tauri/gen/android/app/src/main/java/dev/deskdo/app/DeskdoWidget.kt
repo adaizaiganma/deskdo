@@ -1,5 +1,6 @@
 package dev.deskdo.app
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -11,6 +12,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
@@ -23,18 +25,26 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
 
 /**
  * 主畫面小工具，排版和電腦版的桌面小工具一樣：
  * 上面可以依資料夾、標籤篩選，清單依期限分組，點圓圈直接完成，點標題打開 App。
  * 完成時直接呼叫雲端的 PATCH /api/todos/:id，不需要 App 在執行；App 回到前景時會再同步。
- * App 沒在執行時，系統每 30 分鐘叫一次 onUpdate（deskdo_widget_info.xml），這時自己向雲端抓清單。
+ * App 沒在執行時，自己每 [TICK_MS] 向雲端抓一次清單（見 scheduleTick）。
+ * 系統另外每 30 分鐘、重新開機和 App 更新後會叫 onUpdate（deskdo_widget_info.xml），順便把定時重新排好。
  */
 class DeskdoWidget : AppWidgetProvider() {
   override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
+    scheduleTick(context)
     for (id in ids) update(context, manager, id)
     fetchAsync(context)
+  }
+
+  /** 最後一個小工具被拿掉：不用再定時抓了 */
+  override fun onDisabled(context: Context) {
+    alarms(context).cancel(tickIntent(context))
   }
 
   override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) {
@@ -43,13 +53,17 @@ class DeskdoWidget : AppWidgetProvider() {
 
   override fun onDeleted(context: Context, ids: IntArray) {
     val e = prefs(context).edit()
-    for (id in ids) e.remove("$id.folder").remove("$id.tag")
+    for (id in ids) {
+      e.remove("$id.folder").remove("$id.tag")
+      drawn.remove(id)
+    }
     e.apply()
   }
 
   override fun onReceive(context: Context, intent: Intent) {
     super.onReceive(context, intent)
     when (intent.action) {
+      ACTION_TICK -> tick(context)
       ACTION_ITEM -> {
         val id = intent.getStringExtra(EXTRA_ID) ?: return
         if (intent.getStringExtra(EXTRA_KIND) == "complete") complete(context, id) else openApp(context, id)
@@ -61,6 +75,19 @@ class DeskdoWidget : AppWidgetProvider() {
         update(context, AppWidgetManager.getInstance(context), widgetId)
         // 有人在用小工具，順便看看雲端有沒有新的；一直切換篩選時不要每次都抓
         fetchAsync(context, FILTER_FETCH_AGE_MS)
+      }
+    }
+  }
+
+  /** 定時：抓一次清單；沒有新的，但有項目剛過了時間、或換了一天時也要重畫 */
+  private fun tick(context: Context) {
+    val pending = goAsync()
+    thread {
+      try {
+        WidgetStore.fetch(context, TICK_FETCH_AGE_MS)
+        refreshChanged(context)
+      } finally {
+        pending.finish()
       }
     }
   }
@@ -179,9 +206,13 @@ class DeskdoWidget : AppWidgetProvider() {
     val subChips: List<Chip>,
     val rows: List<Row>,
     val empty: String,
-  )
+  ) {
+    /** 畫出來的內容；一樣的話就不用重畫（now 只影響是否逾期，已經反映在 rows 裡） */
+    val content: List<Any> get() = listOf(today, openCount, overdue, chips, subChips, rows, empty)
+  }
 
   companion object {
+    private const val ACTION_TICK = "dev.deskdo.app.WIDGET_TICK"
     const val ACTION_ITEM = "dev.deskdo.app.WIDGET_ITEM"
     const val ACTION_FILTER = "dev.deskdo.app.WIDGET_FILTER"
     const val EXTRA_ID = "id"
@@ -193,6 +224,45 @@ class DeskdoWidget : AppWidgetProvider() {
 
     /** 點篩選時，資料比這個舊才向雲端抓 */
     private const val FILTER_FETCH_AGE_MS = 60_000L
+
+    /** 多久自己抓一次；系統會把鬧鐘合併，實際上大約 5 到 9 分鐘 */
+    private const val TICK_MS = 5 * 60_000L
+
+    /** 定時抓的時候，這麼久以內拿過新資料（例如 App 開著）就不抓 */
+    private const val TICK_FETCH_AGE_MS = 60_000L
+
+    /** 每個小工具上次畫的內容；process 重開後是空的，會重畫一次 */
+    private val drawn = ConcurrentHashMap<Int, List<Any>>()
+
+    private fun alarms(context: Context) = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
+    private fun tickIntent(context: Context): PendingIntent =
+      PendingIntent.getBroadcast(
+        context, 0, Intent(context, DeskdoWidget::class.java).setAction(ACTION_TICK),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+      )
+
+    /**
+     * 排好定時更新；已經排過的會換成新的。
+     * 用不會吵醒手機的鬧鐘（ELAPSED_REALTIME）：手機休眠時不跑、不耗電，醒來時過期的那次會馬上補跑。
+     * 重新開機、強制停止後鬧鐘會不見，所以 onUpdate 和 App 交資料過來時都會再排一次。
+     */
+    fun scheduleTick(context: Context) {
+      val ids = AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, DeskdoWidget::class.java))
+      if (ids.isEmpty()) return
+      alarms(context).setInexactRepeating(
+        AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + TICK_MS, TICK_MS, tickIntent(context),
+      )
+    }
+
+    /** 只重畫內容有變的，免得沒事把清單捲回最上面 */
+    private fun refreshChanged(context: Context) {
+      val manager = AppWidgetManager.getInstance(context)
+      val data = WidgetStore.load(context)
+      for (id in manager.getAppWidgetIds(ComponentName(context, DeskdoWidget::class.java))) {
+        if (drawn[id] != model(context, id, data).content) update(context, manager, id)
+      }
+    }
 
     private fun prefs(context: Context) = context.getSharedPreferences("widget_filter", Context.MODE_PRIVATE)
 
@@ -306,6 +376,7 @@ class DeskdoWidget : AppWidgetProvider() {
     fun build(context: Context, widgetId: Int): RemoteViews {
       val data = WidgetStore.load(context)
       val m = model(context, widgetId, data)
+      drawn[widgetId] = m.content
       val views = RemoteViews(context.packageName, R.layout.widget)
       views.setOnClickPendingIntent(R.id.header, openAppIntent(context))
       views.setTextViewText(R.id.app_title, tr("待辦事項", "Deskdo"))

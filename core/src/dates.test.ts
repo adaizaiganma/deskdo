@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { addMonths, dayDistance, fullDate, groupDone, longDate, monthGrid, monthTitle, nextYearly, rowDue, spanParts, spanText } from "./dates";
+import { addMonths, dayDistance, dueChoices, fullDate, groupByTag, groupDone, longDate, monthGrid, monthTitle, nextYearly, postponeChoices, rowDue, spanParts, spanText } from "./dates";
 import { i18n } from "./i18n.svelte";
 import { QUOTES, quoteOf } from "./quotes";
 import type { Todo } from "./types";
@@ -109,4 +109,32 @@ test("groupDone splits completed to-dos by the day they were done", () => {
     ["週一 10/5", "", "d"],
     ["更早", "", "e"],
   ]);
+});
+
+test("due choices don't list the same day twice", () => {
+  const days = (today: string) => dueChoices(today).map((c) => c.value);
+  // 週三：今天、明天、週六、下週一、一週後
+  expect(days("2026-10-14")).toEqual(["2026-10-14", "2026-10-15", "2026-10-17", "2026-10-19", "2026-10-21", null]);
+  // 週日的明天就是下週一；週一的一週後也是下週一
+  expect(days("2026-10-18")).toEqual(["2026-10-18", "2026-10-19", "2026-10-25", null]);
+  expect(days("2026-10-19")).toEqual(["2026-10-19", "2026-10-20", "2026-10-24", "2026-10-26", null]);
+});
+
+test("postponing only offers later days", () => {
+  const wed = "2026-10-14";
+  const days = (due: string | null, dueTime: string | null = null) => postponeChoices({ due, dueTime }, wed, "12:00").map((c) => c.value);
+  expect(days("2026-10-12")[0]).toBe(wed);
+  expect(days("2026-10-12", "09:00")[0]).toBe("2026-10-15");
+  expect(days(wed)).toEqual(["2026-10-15", "2026-10-17", "2026-10-19", "2026-10-21"]);
+  expect(days("2026-10-19")).toEqual(["2026-10-21"]);
+  expect(days(null)[0]).toBe("2026-10-15");
+});
+
+test("groups by the first tag, in folder order, untagged last", () => {
+  const x = (id: string, tags: string[], due: string | null = null) => ({ id, tags, due, dueTime: null, priority: "normal", createdAt: "" }) as unknown as Todo;
+  const list = [x("1", []), x("2", ["b", "a"]), x("3", ["a"], "2026-12-27"), x("4", ["a"], "2026-12-26"), x("5", ["新"])];
+  const shape = (pinned?: Parameters<typeof groupByTag>[2]) => groupByTag(list, ["a", "b", "空"], pinned).map((g) => [g.label, g.items.map((i) => i.id).join("")]);
+  expect(shape()).toEqual([["#a", "43"], ["#b", "2"], ["沒有標籤", "1"], ["#新", "5"]]);
+  // 編輯中的留在原本那一組
+  expect(shape({ id: "1", key: "tag:b" })[1]).toEqual(["#b", "12"]);
 });

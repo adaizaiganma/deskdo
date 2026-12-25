@@ -71,7 +71,7 @@
     </div>
   </header>
 
-  <TodoPanel doneKey="widget.showDone" toasts />
+  <TodoPanel doneKey="widget.showDone" todayKey="widget.todayOnly" toasts />
 </div>
 
 <style>

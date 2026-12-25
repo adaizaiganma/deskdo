@@ -1,3 +1,4 @@
+import type { Repeat } from "./repeat";
 import type { Todo, TodoPatch } from "./types";
 
 /** 編輯畫面上可以改的欄位 */
@@ -9,15 +10,16 @@ export interface DraftFields {
   dueTime: string | null;
   tags: string[];
   priority: Todo["priority"];
+  repeat: Repeat | null;
 }
 
 export function draftOf(t: Todo): DraftFields {
-  return { title: t.title, note: t.note ?? "", due: t.due, dueTime: t.dueTime, tags: [...t.tags], priority: t.priority };
+  return { title: t.title, note: t.note ?? "", due: t.due, dueTime: t.dueTime, tags: [...t.tags], priority: t.priority, repeat: t.repeat ?? null };
 }
 
-/** 整理成要存的樣子：標題清空時保留原本的；沒有期限就沒有時間（雲端也會清掉） */
+/** 整理成要存的樣子：標題清空時保留原本的；沒有期限就沒有時間、不重複（雲端也會清掉） */
 function clean(base: DraftFields, d: DraftFields): DraftFields {
-  return { ...d, title: d.title.trim() || base.title, note: d.note.trim(), dueTime: d.due ? d.dueTime : null, tags: [...d.tags] };
+  return { ...d, title: d.title.trim() || base.title, note: d.note.trim(), dueTime: d.due ? d.dueTime : null, repeat: d.due ? d.repeat : null, tags: [...d.tags] };
 }
 
 /** 使用者改了哪些欄位 */
@@ -27,6 +29,8 @@ export function draftPatch(base: DraftFields, draft: DraftFields): TodoPatch {
   if (d.title !== base.title) p.title = d.title;
   if (d.note !== base.note.trim()) p.note = d.note || null;
   if (d.due !== base.due) p.due = d.due;
+  // 在編輯畫面改期限是整串都改；只延後這一次的用 store.moveTo，那時候不送 repeat
+  if (d.repeat !== base.repeat || (d.repeat && d.due !== base.due)) p.repeat = d.repeat;
   if (d.dueTime !== base.dueTime) p.dueTime = d.dueTime;
   if (d.tags.join("\n") !== base.tags.join("\n")) p.tags = d.tags;
   if (d.priority !== base.priority) p.priority = d.priority;

@@ -1,10 +1,13 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
-  import { onMount, untrack } from "svelte";
+  import { onMount } from "svelte";
   import { relativeDue } from "@deskdo/core/dates";
+  import { pasted, prepare } from "@deskdo/core/pasted.svelte";
   import { parseSteps } from "@deskdo/core/quickadd";
+  import { repeatLabel } from "@deskdo/core/repeatlabel";
   import { store } from "@deskdo/core/store.svelte";
   import { acceptSuggestion, suggest } from "@deskdo/core/suggest";
+  import { unsent } from "@deskdo/core/unsent.svelte";
   import { ui } from "../lib/ui.svelte";
   import Icon from "./Icon.svelte";
   import Sheet from "./Sheet.svelte";
@@ -15,13 +18,12 @@
     defaultTag?: string | null;
     /** 沒有輸入 @期限 時使用（例如日曆上選的那一天） */
     defaultDue?: string | null;
-    /** 一開始就填好的內容（上次沒有存成功的） */
-    initial?: string;
     onclose: () => void;
   }
-  let { defaultTag = null, defaultDue = null, initial = "", onclose }: Props = $props();
+  let { defaultTag = null, defaultDue = null, onclose }: Props = $props();
 
-  let text = $state(untrack(() => initial));
+  // 字放在 unsent 裡：不小心點到外面關掉面板，下次打開還在；按「取消」才丟掉
+  const text = $derived(unsent.text);
   let input = $state<HTMLInputElement>();
 
   // 只寫時間沒寫日期時，放在預設的那天（沒有的話是今天）
@@ -44,12 +46,12 @@
   onMount(() => input?.focus());
 
   function insert(tok: string) {
-    text = (text && !/\s$/.test(text) ? `${text} ` : text) + tok;
+    unsent.text = (text && !/\s$/.test(text) ? `${text} ` : text) + tok;
     input?.focus();
   }
 
   function complete(value: string) {
-    text = acceptSuggestion(text, value);
+    unsent.text = acceptSuggestion(text, value);
     input?.focus();
   }
 
@@ -59,22 +61,23 @@
   }
 
   async function submit() {
-    if (!steps) return;
     // 雲端還不支援時保留輸入內容，提示先更新
-    if (steps.some((s) => s.priority === "low") && !store.canUseLow()) return;
-    if (steps.length > 1 && !store.canUseSteps()) return;
-    if (steps.some((s) => s.dueTime) && !store.canUseV6("time")) return;
-    if (steps.some((s) => (s.tags?.length ?? 0) > 1) && !store.canUseV6("tags")) return;
-    // 預設的標籤和期限只補在沒寫的步驟上
-    const filled = steps.map((s) => ({
-      ...s,
-      ...(!s.tags && defaultTag ? { tags: [defaultTag] } : {}),
-      ...(!s.due && defaultDue ? { due: defaultDue } : {}),
-    }));
-    const retry = { tag: defaultTag, due: defaultDue, text };
-    onclose();
+    const filled = prepare(text, { tag: defaultTag, due: defaultDue });
+    if (!filled) return;
+    const sent = text;
+    const retry = { tag: defaultTag, due: defaultDue };
+    discard();
     // 沒有存成功（例如離線）就帶著打好的字重新打開，除非已經在新增下一筆
-    if (!(await store.addSteps(filled)) && !ui.adding) ui.add(retry);
+    if ((await store.addSteps(filled)) || ui.adding || unsent.text) return;
+    unsent.text = sent;
+    ui.add(retry);
+  }
+
+  /** 關掉面板，不留打到一半的字 */
+  function discard() {
+    unsent.text = "";
+    pasted.clear();
+    onclose();
   }
 
   function onKey(e: KeyboardEvent) {
@@ -90,14 +93,26 @@
     <span class="flabel">{t("待辦內容", "To-do")}</span>
     <input
       bind:this={input}
-      bind:value={text}
+      bind:value={unsent.text}
       onkeydown={onKey}
+      onpaste={(e) => pasted.catch(e)}
       placeholder={t("例如：期中考 #電子學 @10/22 10:10 !", "e.g. Midterm #physics @10/22 10:10 !")}
       enterkeyhint="send"
       autocomplete="off"
     />
   </label>
 
+  {#if pasted.lines}
+    {@const n = pasted.lines.length}
+    <ol class="pasted">
+      {#each pasted.lines as line, i (i)}<li>{line}</li>{/each}
+    </ol>
+    {#if pasted.cut}<p class="cut">{t(`一次最多 ${n} 行，後面 ${pasted.cut} 行沒有收進來`, `Up to ${n} lines at a time; the last ${pasted.cut} were left out`)}</p>{/if}
+    <div class="actions">
+      <button class="text-btn" onclick={() => (pasted.join(), input?.focus())} disabled={pasted.busy}>{t("合成一筆", "Join into one")}</button>
+      <button class="primary" onclick={async () => (await pasted.addAll({ tag: defaultTag, due: defaultDue })) && !unsent.text && onclose()} disabled={pasted.busy}>{pasted.busy ? t("新增中…", "Adding…") : t(`一行一筆，新增 ${n} 筆`, `Add ${n}, one per line`)}</button>
+    </div>
+  {:else}
   <div class="chips" aria-live="polite">
     {#if steps && steps.length > 1}
       <span class="chip strong clip">{t(`${steps.length} 個步驟：`, `${steps.length} steps: `)}{steps.map((s) => s.title).join(" → ")}</span>
@@ -105,6 +120,7 @@
       <span class="chip strong clip">{parsed.title}</span>
     {/if}
     {#if due}<span class="chip accent"><Icon name="calendar" size={16} />{relativeDue(due, store.today, parsed?.dueTime ?? null)}</span>{/if}
+    {#if parsed?.repeat && due}<span class="chip accent"><Icon name="repeat" size={16} />{repeatLabel(parsed.repeat, due)}</span>{/if}
     {#each tags as tag (tag)}<span class="chip clip">#{tag}</span>{/each}
     {#if parsed?.priority === "high"}<span class="chip warn"><Icon name="flag" size={14} stroke={1.8} />{t("高優先", "High priority")}</span>{/if}
     {#if parsed?.priority === "low"}<span class="chip">{t("低優先", "Low priority")}</span>{/if}
@@ -125,9 +141,10 @@
   </div>
 
   <div class="actions">
-    <button class="text-btn" onclick={onclose}>{t("取消", "Cancel")}</button>
+    <button class="text-btn" onclick={discard}>{t("取消", "Cancel")}</button>
     <button class="primary" onclick={submit} disabled={!steps}>{t("新增", "Add")}</button>
   </div>
+  {/if}
 </Sheet>
 
 <style>
@@ -154,6 +171,20 @@
   }
   input::placeholder {
     color: var(--faint);
+  }
+  .pasted {
+    max-height: 34vh;
+    overflow-y: auto;
+    margin: 14px 0 0;
+    padding: 0 8px 0 32px;
+    font-size: 15px;
+    line-height: 1.8;
+    overflow-wrap: anywhere;
+  }
+  .cut {
+    margin: 10px 0 0;
+    font-size: 13px;
+    color: var(--warn);
   }
   .chips {
     display: flex;

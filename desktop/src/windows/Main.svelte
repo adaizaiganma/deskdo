@@ -4,11 +4,14 @@
   import { onMount, tick } from "svelte";
   import Calendar from "../components/Calendar.svelte";
 
+  import DoneStats from "../components/DoneStats.svelte";
   import Icon, { type IconName } from "../components/Icon.svelte";
+  import OldDone from "../components/OldDone.svelte";
   import QuickAdd from "../components/QuickAdd.svelte";
   import Toast from "../components/Toast.svelte";
   import TodoList from "../components/TodoList.svelte";
   import { longDate } from "@deskdo/core/dates";
+  import { copyList } from "@deskdo/core/listtext";
   import { searcher } from "@deskdo/core/search";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
@@ -104,6 +107,15 @@
     }
   }
 
+  /** 「全部」頁依標籤分組（每台電腦各自記住） */
+  let byTag = $state(readFlag("main.byTag"));
+  function toggleByTag() {
+    byTag = !byTag;
+    try {
+      localStorage.setItem("main.byTag", byTag ? "1" : "0");
+    } catch {}
+  }
+
   function toggleSidebar() {
     if (web) {
       expanded = !expanded;
@@ -189,7 +201,7 @@
     if (allFilter === "done")
       return {
         title: all,
-        sub: where + t(`最近 ${doneDays} 天完成 ${scopeDone.length} 項・更早的紀錄保存在雲端`, `${scopeDone.length} done in the last ${doneDays} days · older ones are kept in the cloud`),
+        sub: where + t(`最近 ${doneDays} 天完成 ${scopeDone.length} 項`, `${scopeDone.length} done in the last ${doneDays} days`),
         todos: [],
         done: scopeDone,
         defaultTag: null,
@@ -215,6 +227,9 @@
     };
   });
 
+  /** 「全部」頁目前列出來的（篩選、搜尋之後） */
+  const listed = $derived([...page.todos.filter(matches), ...(doneOnly ? (page.done ?? []).filter(matches) : [])]);
+
   // 篩選中的資料夾被改名或刪除、標籤沒有了就取消篩選
   $effect(() => {
     if (scopeFolder && !current) scopeFolder = null;
@@ -230,17 +245,30 @@
     expanded = false;
   }
 
+  /** 到有快速新增的頁面，把游標放進輸入框 */
+  async function focusAdd() {
+    if (view === "settings" || view === "folders" || view === "countdown") go("home");
+    else if (doneOnly) allFilter = "open";
+    await tick();
+    quickAdd?.focus();
+  }
+
   function onKey(e: KeyboardEvent) {
     if (e.key === "Escape" && expanded) {
       expanded = false;
     } else if (e.ctrlKey && e.key.toLowerCase() === "n") {
       e.preventDefault();
-      if (view === "settings" || view === "folders" || view === "countdown") go("home");
-      else if (doneOnly) allFilter = "open";
-      queueMicrotask(() => quickAdd?.focus());
+      focusAdd();
     } else if (e.ctrlKey && e.key.toLowerCase() === "f") {
       e.preventDefault();
       openSearch();
+    } else if (!web && e.ctrlKey && !e.altKey && !e.shiftKey && !wizard && nav[Number(e.key) - 1]) {
+      // 瀏覽器的 Ctrl+數字 是切換分頁，網頁版不用
+      e.preventDefault();
+      go(nav[Number(e.key) - 1].id);
+    } else if (!web && e.ctrlKey && e.key === "," && !wizard) {
+      e.preventDefault();
+      go("settings");
     }
   }
 
@@ -249,7 +277,8 @@
     if (web) return;
     // 還沒設定時直接打開主視窗顯示設定精靈
     if (store.prefs && !store.prefs.configured) invoke("open_main", { view: null });
-    const off = listen<View>("navigate", go);
+    // 從系統匣、桌面小工具打開某一頁；add 是系統匣的「新增待辦」
+    const off = listen<View | "add">("navigate", (v) => (v === "add" ? focusAdd() : go(v)));
     return () => {
       off.then((f) => f());
     };
@@ -316,8 +345,8 @@
             <span class="nlabel">{t("搜尋", "Search")}</span>
           </button>
         {/if}
-        {#each nav as n (n.id)}
-          <button class="nav" class:on={view === n.id || (n.id === "all" && view === "folders")} onclick={() => go(n.id)} title={collapsed ? n.label : undefined}>
+        {#each nav as n, i (n.id)}
+          <button class="nav" class:on={view === n.id || (n.id === "all" && view === "folders")} onclick={() => go(n.id)} title={web ? (collapsed ? n.label : undefined) : t(`${n.label}（Ctrl+${i + 1}）`, `${n.label} (Ctrl+${i + 1})`)}>
             <span class="nicon" class:accent={n.id === "home"}><Icon name={n.icon} /></span>
             <span class="nlabel">{n.label}</span>
             {#if n.count()}<span class="ncount" class:warn={n.id === "home" && store.overdueCount}>{n.count()}</span>{/if}
@@ -421,6 +450,13 @@
                     {f.label}<span>{f.count}</span>
                   </button>
                 {/each}
+                <span class="fill"></span>
+                {#if !doneOnly && store.tags.length}
+                  <button class="tool" aria-pressed={byTag} onclick={toggleByTag} title={t("清單要依期限還是依標籤分組", "Group the list by due date or by tag")}>{byTag ? t("依標籤分組", "By tag") : t("依期限分組", "By due date")}</button>
+                {/if}
+                {#if listed.length}
+                  <button class="tool" onclick={() => copyList(listed, today)} title={t("把下面的清單複製成文字，一行一項", "Copy the list below as text, one per line")}>{t("複製清單", "Copy list")}</button>
+                {/if}
               </div>
             {/if}
             {#if view === "calendar"}
@@ -429,7 +465,8 @@
             {#if !doneOnly}
               <QuickAdd bind:this={quickAdd} defaultTag={page.defaultTag} defaultDue={page.defaultDue} />
             {/if}
-            {#key `${view}:${allFilter}:${scopeFolder}:${scopeTag}`}
+            {#if doneOnly && !searchText}<DoneStats done={scopeDone} {today} />{/if}
+            {#key `${view}:${allFilter}:${scopeFolder}:${scopeTag}:${byTag}`}
               <TodoList
                 todos={page.todos.filter(matches)}
                 done={page.done ? page.done.filter(matches) : null}
@@ -438,9 +475,11 @@
                 ontoggledone={doneOnly ? undefined : () => (showDone = !showDone)}
                 doneLimit={doneOnly ? 300 : 50}
                 byDay={doneOnly}
+                byTag={byTag && view === "all"}
                 emptyText={searchText ? t(`找不到「${searchText}」`, `Nothing matches "${searchText}"`) : page.empty}
               />
             {/key}
+            {#if doneOnly}<OldDone {today} filter={(x) => inScope(x) && matches(x)} />{/if}
             {/if}
           </div>
         </div>
@@ -756,6 +795,13 @@
     font-size: 13px;
     color: var(--sub);
     transition: background 0.12s, color 0.12s;
+  }
+  /* 靠右的工具 */
+  .filters .tool {
+    background: none;
+  }
+  .filters .fill {
+    flex: 1;
   }
   .filters button:hover {
     color: var(--text);

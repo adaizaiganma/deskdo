@@ -10,6 +10,7 @@
   import Drawer from "../components/Drawer.svelte";
   import Icon from "../components/Icon.svelte";
   import Toast from "../components/Toast.svelte";
+  import PostponeSheet from "../components/PostponeSheet.svelte";
   import TodoDetail from "../components/TodoDetail.svelte";
   import TopBar from "../components/TopBar.svelte";
   import { closeOnBack } from "../lib/back.svelte";
@@ -51,6 +52,22 @@
   // 按返回：先關子頁面，再從其他分頁回到主頁，最後才離開 App
   closeOnBack("page", () => !!page, () => (page = null));
   closeOnBack("tab", () => tab !== "home", () => (tab = "home"));
+
+  /** 「全部」頁依標籤分組（這台裝置記住） */
+  let byTag = $state(readByTag());
+  function readByTag(): boolean {
+    try {
+      return localStorage.getItem("main.byTag") === "1";
+    } catch {
+      return false;
+    }
+  }
+  function toggleByTag() {
+    byTag = !byTag;
+    try {
+      localStorage.setItem("main.byTag", byTag ? "1" : "0");
+    } catch {}
+  }
 
   function goTab(t: Tab) {
     // 從別頁回到「全部」時從未完成開始看
@@ -215,8 +232,9 @@
           chips={allChips}
           chip={allFilter}
           onchip={(id) => ((allFilter = id as AllFilter), (showDone = false))}
-          sub={allFilter === "done" ? t(`最近 ${doneDays} 天完成 ${store.done.length} 項 · 更早的紀錄保存在雲端`, `${store.done.length} done in the last ${doneDays} days · older ones are kept in the cloud`) : undefined}
-          listKey={allFilter}
+          sub={allFilter === "done" ? t(`最近 ${doneDays} 天完成 ${store.done.length} 項`, `${store.done.length} done in the last ${doneDays} days`) : undefined}
+          listKey={`${allFilter}:${byTag}`}
+          {byTag}
           todos={allFilter === "done" ? [] : allFilter === "nodue" ? store.open.filter((t) => !t.due) : store.open}
           done={allFilter === "done" ? store.done : null}
           doneLimit={allFilter === "done" ? 300 : 50}
@@ -226,6 +244,9 @@
           fab={allFilter === "done" ? null : { label: t("新增待辦", "Add a to-do"), onclick: () => ui.add() }}
         >
           {#snippet actions()}
+            {#if allFilter !== "done" && store.tags.length}
+              <button class="icon-btn" class:tagged={byTag} aria-pressed={byTag} onclick={toggleByTag} aria-label={t("依標籤分組", "Group by tag")}><Icon name="hash" size={24} /></button>
+            {/if}
             <button class="icon-btn" onclick={() => goPage("search")} aria-label={t("搜尋", "Search")}><Icon name="search" size={24} /></button>
           {/snippet}
         </ListPage>
@@ -240,7 +261,10 @@
 
     <Drawer open={drawer} current={page} onclose={() => (drawer = false)} ongo={goPage} />
     {#if ui.adding}
-      <AddSheet defaultTag={ui.adding.tag} defaultDue={ui.adding.due} initial={ui.adding.text} onclose={() => (ui.adding = null)} />
+      <AddSheet defaultTag={ui.adding.tag} defaultDue={ui.adding.due} onclose={() => (ui.adding = null)} />
+    {/if}
+    {#if ui.postponing}
+      <PostponeSheet id={ui.postponing} {today} onclose={() => (ui.postponing = null)} />
     {/if}
     {#if ui.detail}
       {#key ui.detail}
@@ -251,6 +275,9 @@
 </div>
 
 <style>
+  .tagged {
+    color: var(--accent);
+  }
   .app {
     height: 100%;
     display: flex;

@@ -1,8 +1,10 @@
 <script lang="ts">
   import { i18n, ordinal, plural, t } from "@deskdo/core/i18n.svelte";
   import Icon from "../components/Icon.svelte";
-  import { countdowns, resolve, type Countdown } from "@deskdo/core/countdowns.svelte";
+  import { copyText } from "@deskdo/core/clipboard";
+  import { countdowns, countdownsText, parseCountdowns, resolve, type Countdown } from "@deskdo/core/countdowns.svelte";
   import { addDays, dayDistance, diffDays, fullDate, shiftDays, spanText } from "@deskdo/core/dates";
+  import { onNewDay } from "@deskdo/core/newday.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import { toast } from "@deskdo/core/toast.svelte";
 
@@ -58,6 +60,24 @@
     if (e.key === "Escape") editing = null;
   }
 
+  // ---- 搬到別台裝置：複製成文字、貼上文字匯入 ----
+  let importing = $state(false);
+  let importText = $state("");
+  const found = $derived(importing ? parseCountdowns(importText, today) : []);
+
+  async function copyAll() {
+    const n = countdowns.list.length;
+    if (await copyText(countdownsText(countdowns.list))) toast.show(t(`已複製 ${n} 個倒數日，在另一台裝置的倒數日頁面按「匯入」貼上`, `Copied ${plural(n, "countdown")}. On the other device, open Countdowns and paste under Import`));
+    else toast.error(t("沒辦法複製", "Couldn't copy"));
+  }
+
+  function runImport() {
+    const n = countdowns.import(found);
+    toast.show(n ? t(`已加入 ${n} 個倒數日`, `Added ${plural(n, "countdown")}`) : t("這些倒數日都已經有了", "You already have all of these"));
+    importing = false;
+    importText = "";
+  }
+
   // ---- 日期計算 ----
   let mode = $state<"diff" | "add">("diff");
   let from = $state(store.today);
@@ -65,6 +85,11 @@
   let base = $state(store.today);
   let sign = $state<1 | -1>(1);
   let amount = $state(100);
+  // 開著過了午夜：還停在「今天」的跟著換
+  onNewDay((was, now) => {
+    if (from === was) from = now;
+    if (base === was) base = now;
+  });
 
   const diff = $derived(from && to ? diffDays(from, to) : null);
   const added = $derived(base && Number.isFinite(amount) ? shiftDays(base, sign * Math.trunc(amount)) : null);
@@ -146,6 +171,18 @@
     </div>
   {:else}
     <p class="empty">{t("還沒有倒數日。輸入名稱和日期就能新增，例如考試、生日、紀念日。", "No countdowns yet. Enter a name and a date to add one, like an exam, a birthday or an anniversary.")}</p>
+  {/if}
+
+  <div class="move">
+    {#if countdowns.list.length}<button class="tbtn" onclick={copyAll}>{t("複製全部", "Copy all")}</button>{/if}
+    <button class="tbtn" aria-expanded={importing} onclick={() => (importing = !importing)}>{t("匯入", "Import")}</button>
+  </div>
+  {#if importing}
+    <div class="import">
+      <!-- svelte-ignore a11y_autofocus -->
+      <textarea bind:value={importText} rows="5" autofocus placeholder={t("一行一個，例如：\n期末考 2027-01-12\n生日 2005-03-04 每年", "One per line, e.g.\nFinals 2027-01-12\nBirthday 2005-03-04 yearly")} aria-label={t("要匯入的倒數日", "Countdowns to import")}></textarea>
+      <button class="primary" onclick={runImport} disabled={!found.length}>{found.length ? t(`加入 ${found.length} 個`, `Add ${found.length}`) : t("加入", "Add")}</button>
+    </div>
   {/if}
 
   <section class="calc">
@@ -298,6 +335,35 @@
     flex: 1;
   }
 
+  .move {
+    display: flex;
+    justify-content: flex-end;
+    gap: 4px;
+    margin-top: 12px;
+  }
+  .import {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 8px;
+    margin-top: 6px;
+  }
+  .import textarea {
+    width: 100%;
+    padding: 10px 12px;
+    border: 1.5px solid transparent;
+    border-radius: 10px;
+    background: var(--bg2);
+    font: inherit;
+    font-size: 13px;
+    line-height: 1.6;
+    color: var(--text);
+    resize: vertical;
+    outline: none;
+  }
+  .import textarea:focus {
+    border-color: var(--accent);
+  }
   .cards {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));

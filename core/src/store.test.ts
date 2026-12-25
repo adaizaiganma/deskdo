@@ -31,6 +31,45 @@ describe("update", () => {
   });
 });
 
+describe("clock", () => {
+  test("changes right at the minute, and rolls over to the next day", async () => {
+    vi.useFakeTimers({ now: new Date(2030, 0, 9, 23, 58, 40) });
+    store.snap = { ...store.snap, today: "2030-01-09", todos: [] };
+    answer((cmd) => (cmd === "get_state" ? store.snap : null));
+    await store.init();
+    expect([store.today, store.now]).toEqual(["2030-01-09", "23:58"]);
+    vi.advanceTimersByTime(20_100);
+    expect(store.now).toBe("23:59");
+    vi.advanceTimersByTime(60_000);
+    expect([store.today, store.now]).toEqual(["2030-01-10", "00:00"]);
+  });
+});
+
+test("duplicate copies the fields, unticks the checklist and leaves out defaults", async () => {
+  const sent: unknown[] = [];
+  answer((cmd, args) => (sent.push([cmd, args!.fields]), normalized({ id: "b", title: "x" })));
+  const base = { title: " 週報 ", note: "- [x] 數字", due: null, dueTime: null, tags: ["工作"], priority: "normal" as const, repeat: null };
+  expect((await store.duplicate(base))?.id).toBe("b");
+  expect((await store.duplicate({ ...base, title: "  " }))).toBeUndefined();
+  expect(sent).toEqual([["add_todo", { title: "週報", tags: ["工作"], note: "- [ ] 數字" }]]);
+});
+
+describe("moveTo", () => {
+  test("can be undone, unless it was changed again", async () => {
+    const x = normalized({ id: "a", title: "考試", due: "2030-01-08" });
+    store.snap = { ...store.snap, today: "2030-01-07", todos: [x] };
+    const sent: unknown[] = [];
+    answer((_, args) => (sent.push(args!.patch), void Object.assign(store.find("a")!, args!.patch)));
+    store.moveTo(store.find("a")!, "2030-01-12");
+    await toast.current!.undo!();
+    expect(sent).toEqual([{ due: "2030-01-12" }, { due: "2030-01-08" }]);
+    store.moveTo(store.find("a")!, "2030-01-12");
+    store.find("a")!.due = "2030-02-01";
+    await toast.current!.undo!();
+    expect(sent).toHaveLength(3);
+  });
+});
+
 describe("moveToToday", () => {
   const todo = (id: string, due: string | null, dueTime: string | null = null) => normalized({ id, title: id, due, dueTime });
 
