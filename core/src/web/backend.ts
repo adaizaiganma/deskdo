@@ -6,6 +6,8 @@
 import type { Backend } from "../backend";
 import { localToday } from "../dates";
 import { t } from "../i18n.svelte";
+import { countdowns } from "../countdowns.svelte";
+import type { RemoteCountdowns } from "../countdownsync";
 import { renameIn, renameInFolders } from "../tags";
 import type { Folder, Prefs, Snapshot, SyncStatus, Todo } from "../types";
 
@@ -146,6 +148,8 @@ export interface WebOptions {
 export class WebBackend implements Backend {
   #todos: Todo[] = [];
   #folders: Folder[] = [];
+  /** 不存進快取：舊的拿來合併會出錯 */
+  #countdowns: RemoteCountdowns | null = null;
   #serverToday: string | null = null;
   #status: SyncStatus = "syncing";
   #message = "";
@@ -229,6 +233,8 @@ export class WebBackend implements Backend {
         return this.#emitState();
       case "set_folders":
         return this.#setFolders(args.folders ?? []);
+      case "save_countdowns":
+        return this.#saveCountdowns(args);
       case "rename_tag":
         return this.#renameTag(String(args.from ?? ""), args.to == null ? null : String(args.to));
       case "set_language":
@@ -271,6 +277,7 @@ export class WebBackend implements Backend {
     return {
       todos: this.#visibleTodos(),
       folders: this.#folders.map((f) => ({ name: f.name, tags: [...f.tags] })),
+      countdowns: this.#countdowns,
       today: this.#today(),
       status: this.#status,
       message: this.#message,
@@ -412,6 +419,7 @@ export class WebBackend implements Backend {
         this.#todos = r.data.todos;
         // 雲端版本 4 起才有資料夾；舊版沒有這個欄位就當作沒有資料夾
         this.#folders = Array.isArray(r.data.folders) ? r.data.folders : [];
+        this.#countdowns = r.data.countdowns ?? null;
         saveCache({ today: this.#serverToday, todos: this.#todos, folders: this.#folders });
       }
       this.#status = "ok";
@@ -554,6 +562,17 @@ export class WebBackend implements Backend {
     );
   }
 
+  /** 倒數日的修改；畫面由 countdowns.svelte.ts 管，失敗時它會再試，所以不改同步狀態 */
+  async #saveCountdowns(body: Record<string, any>): Promise<RemoteCountdowns> {
+    const r = await send("POST", "/api/countdowns", body);
+    this.#checkAuth(r);
+    if (r.error) throw r.error;
+    // 抓到一半的清單是舊的
+    this.#changes++;
+    this.#countdowns = r.data.countdowns;
+    return r.data.countdowns;
+  }
+
   /** 所有待辦和資料夾裡的標籤一起改；to 是 null 表示拿掉 */
   async #renameTag(from: string, to: string | null) {
     const oldFolders = this.#folders;
@@ -637,6 +656,8 @@ export class WebBackend implements Backend {
     if (r.error) throw r.error;
     this.#todos = [];
     this.#folders = [];
+    this.#countdowns = null;
+    countdowns.forget();
     this.#etag = null;
     try {
       localStorage.removeItem(CACHE_KEY);

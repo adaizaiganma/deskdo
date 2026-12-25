@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { authorize, rotateMcpSecret, storedMcpSecret, tokenCookie, type Caller } from "./auth";
+import { countdownsSchema, getCountdowns, saveCountdowns } from "./countdowns";
 import { foldersSchema, getFolders, setFolders } from "./folders";
 import { json, notFound } from "./http";
 import { newPairing } from "./pairing";
@@ -61,6 +62,7 @@ function methodNotAllowed(allow: string): Response {
  *   GET    /api/folders            標籤資料夾（GET /api/todos 也會一併回傳）
  *   PUT    /api/folders            整份取代：{ folders: [{ name, tags }] }
  *   POST   /api/tags/rename        所有待辦、資料夾裡的標籤一起改：{ from, to }，to 是 null 表示拿掉
+ *   POST   /api/countdowns         倒數日的修改：{ db, set, remove }（清單由 GET /api/todos 一併回傳）
  *   GET    /api/info               Worker 版本（App 用來判斷雲端要不要更新）
  *   GET    /api/connector          claude.ai 連接器網址
  *   POST   /api/connector/rotate   更換連接器網址（舊的立即失效）
@@ -99,6 +101,14 @@ async function route(req: Request, env: Env, url: URL, caller: Caller): Promise<
       if (!parsed.success) return badRequest(parsed.error);
       return json(await renameTag(env.DB, parsed.data.from, parsed.data.to));
     }
+    case "countdowns": {
+      if (parts.length > 2) return notFound();
+      if (req.method !== "POST") return methodNotAllowed("POST");
+      const parsed = countdownsSchema.safeParse(await readJson(req));
+      if (!parsed.success) return badRequest(parsed.error);
+      const countdowns = await saveCountdowns(env.DB, parsed.data);
+      return countdowns ? json({ countdowns }) : json({ error: "雲端已經換了，請重新整理" }, 409);
+    }
     case "info":
       if (parts.length > 2) return notFound();
       return req.method === "GET" ? json({ version: WORKER_VERSION }) : methodNotAllowed("GET");
@@ -125,7 +135,8 @@ async function handleTodos(req: Request, env: Env, url: URL, id: string | undefi
       const version = await getVersion(env.DB);
       const day = today(env);
       // 不同查詢條件的回應內容不同，所以 ETag 也要帶上查詢字串
-      const etag = `"v${version}-${day}${url.search}"`;
+      // 更新雲端後欄位可能變多，所以也帶上 Worker 的版本
+      const etag = `"w${WORKER_VERSION}-v${version}-${day}${url.search}"`;
       if (req.headers.get("If-None-Match") === etag) {
         return new Response(null, { status: 304, headers: { ETag: etag } });
       }
@@ -137,8 +148,8 @@ async function handleTodos(req: Request, env: Env, url: URL, id: string | undefi
         doneSince: doneDays ? addDays(day, -doneDays) : undefined,
         limit: q.limit ?? 500,
       };
-      const [todos, folders] = await Promise.all([listTodos(env, filter), getFolders(env.DB)]);
-      return json({ version, today: day, todos, folders }, 200, { ETag: etag });
+      const [todos, folders, countdowns] = await Promise.all([listTodos(env, filter), getFolders(env.DB), getCountdowns(env.DB, version).catch(() => null)]);
+      return json({ version, today: day, todos, folders, countdowns }, 200, { ETag: etag });
     }
     if (req.method === "POST") {
       const parsed = addSchema.safeParse(await readJson(req));

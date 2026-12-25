@@ -84,7 +84,7 @@
 <div class="row">
   <span class="text">
     <span>{t("存成檔案", "Save to a file")}</span>
-    <small>{t(`所有未完成的待辦、最近完成的 ${MAX_DONE} 項、資料夾和這台裝置的倒數日`, `All open to-dos, the last ${MAX_DONE} completed ones, folders and this device's countdowns`)}</small>
+    <small>{t(`所有未完成的待辦、最近完成的 ${MAX_DONE} 項、資料夾和倒數日`, `All open to-dos, the last ${MAX_DONE} completed ones, folders and countdowns`)}</small>
   </span>
   <button onclick={save} disabled={busy}>{busy ? t("正在備份…", "Backing up…") : t("備份", "Back up")}</button>
 </div>

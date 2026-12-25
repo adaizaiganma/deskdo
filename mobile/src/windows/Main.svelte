@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
   import { invoke, listen } from "@deskdo/core/backend";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { focus } from "@deskdo/core/focus.svelte";
   import FocusTimer from "@deskdo/core/ui/FocusTimer.svelte";
   import { GROUP_BY, groupByLabel, grouping, type GroupBy } from "@deskdo/core/grouping.svelte";
@@ -9,6 +9,7 @@
   import { searcher } from "@deskdo/core/search";
   import { pasted } from "@deskdo/core/pasted.svelte";
   import { fromShare } from "@deskdo/core/share";
+  import { countdowns } from "@deskdo/core/countdowns.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import { unsent } from "@deskdo/core/unsent.svelte";
   import type { Todo } from "@deskdo/core/types";
@@ -51,6 +52,14 @@
 
   // 網頁版沒有設定精靈：沒配對時由網頁版自己顯示配對頁（web/src/App.svelte）
   const needsSetup = $derived(!!store.prefs && !store.prefs.configured && !store.prefs.web);
+
+  // 倒數日：收到雲端的清單、這裡改了，就同步
+  $effect(() => {
+    countdowns.edits;
+    const remote = store.snap.countdowns;
+    if (remote) untrack(() => void countdowns.sync($state.snapshot(remote)));
+  });
+
   $effect(() => {
     if (needsSetup && !wizard) wizard = "new";
   });

@@ -1,3 +1,4 @@
+import type { RemoteCountdowns } from "./countdownsync";
 import type { Repeat } from "./repeat";
 
 export interface Todo {
@@ -37,6 +38,8 @@ export interface Folder {
 export interface Snapshot {
   todos: Todo[];
   folders: Folder[];
+  /** 這次開啟後真的抓到清單才有；雲端版本 11 起 */
+  countdowns?: RemoteCountdowns | null;
   today: string;
   status: SyncStatus;
   message: string;

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
   import { invoke, listen } from "@deskdo/core/backend";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import Calendar from "../components/Calendar.svelte";
 
   import DoneStats from "../components/DoneStats.svelte";
@@ -18,6 +18,7 @@
   import { selection } from "@deskdo/core/select.svelte";
   import { reminderSettings } from "@deskdo/core/reminders.svelte";
   import { searcher } from "@deskdo/core/search";
+  import { countdowns } from "@deskdo/core/countdowns.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import Countdowns from "./Countdowns.svelte";
@@ -63,6 +64,14 @@
   const web = !!store.prefs?.web;
   const collapsed = $derived(web ? !expanded : narrow);
   const needsSetup = $derived(!!store.prefs && !store.prefs.configured && !web);
+
+  // 倒數日：收到雲端的清單、這裡改了，就同步
+  $effect(() => {
+    countdowns.edits;
+    const remote = store.snap.countdowns;
+    if (remote) untrack(() => void countdowns.sync($state.snapshot(remote)));
+  });
+
   $effect(() => {
     if (needsSetup && !wizard) wizard = "new";
   });

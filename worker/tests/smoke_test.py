@@ -465,4 +465,30 @@ check(api("GET", "/api/tags/rename")[0] == 405 and api("POST", "/api/tags")[0] =
 api("PUT", "/api/folders", {"folders": []})
 clear()
 
+# --- 倒數日同步（雲端版本 11） ---
+def cds():
+    return api("GET", "/api/todos")[2]["countdowns"]
+
+
+def cd(id, title, date="2030-01-12", yearly=False, pinned=True):
+    return {"id": id, "title": title, "date": date, "yearly": yearly, "pinned": pinned}
+
+
+r = cds()
+api("POST", "/api/countdowns", {"db": r["db"], "set": [], "remove": [x["id"] for x in r["items"]]})
+c0 = cds()
+check(len(c0["db"]) == 16 and c0["items"] == [], "GET 一併回傳倒數日和資料庫的代號")
+s, _, b = api("POST", "/api/countdowns", {"db": c0["db"], "set": [cd("a", " 期末考 "), cd("b", "生日", "2005-03-04", True, False)], "remove": []})
+check(s == 200 and b["countdowns"]["items"] == [cd("a", "期末考"), cd("b", "生日", "2005-03-04", True, False)], "新增")
+check(b["countdowns"]["v"] > c0["v"] and cds() == b["countdowns"], "版本號有增加")
+v = cds()["v"]
+api("POST", "/api/countdowns", {"db": c0["db"], "set": [cd("a", "期末考")], "remove": ["沒有這個"]})
+check(cds()["v"] == v, "重送一樣的內容：版本號不變")
+s, _, b = api("POST", "/api/countdowns", {"db": c0["db"], "set": [cd("a", "期末考（改期）", "2030-01-15")], "remove": ["b"]})
+check(b["countdowns"]["items"] == [cd("a", "期末考（改期）", "2030-01-15")] and b["countdowns"]["v"] > v, "修改和刪除")
+check(api("POST", "/api/countdowns", {"db": "別的", "set": [], "remove": ["a"]})[0] == 409 and len(cds()["items"]) == 1, "不是同一個資料庫 → 409，不會動到")
+check(api("POST", "/api/countdowns", {"db": c0["db"], "set": [cd("c", "x", "明天")], "remove": []})[0] == 400, "日期格式錯誤 → 400")
+check(api("GET", "/api/countdowns")[0] == 405, "GET → 405")
+api("POST", "/api/countdowns", {"db": c0["db"], "set": [], "remove": ["a"]})
+
 print("\nALL PASSED")

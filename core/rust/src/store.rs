@@ -97,6 +97,9 @@ pub struct Folder {
 pub struct Snapshot {
     pub todos: Vec<Todo>,
     pub folders: Vec<Folder>,
+    /// 倒數日（雲端版本 11 起），原樣交給畫面合併；這次開啟後真的抓到清單才有
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub countdowns: Option<Value>,
     pub today: String,
     /// "syncing" | "ok" | "offline" | "error"
     pub status: &'static str,
@@ -145,6 +148,8 @@ impl Snapshot {
 pub struct Inner {
     todos: Vec<Todo>,
     folders: Vec<Folder>,
+    /// 不存進快取：舊的拿來合併會出錯
+    countdowns: Option<Value>,
     server_today: Option<String>,
     status: &'static str,
     message: String,
@@ -216,6 +221,7 @@ impl Inner {
         Self {
             todos: cache.todos,
             folders: cache.folders,
+            countdowns: None,
             server_today: cache.today,
             status: "syncing",
             message: String::new(),
@@ -263,6 +269,7 @@ impl Inner {
                 self.todos = todos;
                 // 雲端版本 4 起才有資料夾；舊版沒有這個欄位就當作沒有資料夾
                 self.folders = field("folders").and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default();
+                self.countdowns = field("countdowns").filter(Value::is_object);
                 updated = true;
             }
         }
@@ -285,6 +292,7 @@ impl Inner {
         Snapshot {
             todos: self.visible_todos(),
             folders: self.folders.clone(),
+            countdowns: self.countdowns.clone(),
             today: self.today(),
             status: self.status,
             message: self.message.clone(),
@@ -642,6 +650,27 @@ pub async fn set_folders(app: AppHandle, folders: Vec<Folder>) -> Result<(), Str
         },
         move |g| g.folders = old,
     )
+}
+
+/// 倒數日的修改；畫面由 core/src/countdowns.svelte.ts 管，失敗時它會再試，所以不改同步狀態
+#[tauri::command]
+pub async fn save_countdowns(app: AppHandle, db: String, set: Value, remove: Vec<String>) -> Result<Value, String> {
+    let s = shared(&app);
+    let cfg = s.config();
+    let body = serde_json::json!({ "db": db, "set": set, "remove": remove });
+    let r = api::send(&s.client, &cfg, Method::POST, "/api/countdowns", Some(&body), None).await;
+    if let Some(e) = r.error {
+        return Err(e);
+    }
+    let saved = r
+        .data
+        .and_then(|mut d| d.get_mut("countdowns").map(Value::take))
+        .filter(Value::is_object)
+        .ok_or(tr("伺服器回應格式錯誤", "Unexpected server response"))?;
+    let mut g = s.inner.lock().unwrap();
+    g.changes += 1; // 抓到一半的清單是舊的
+    g.countdowns = Some(saved.clone());
+    Ok(saved)
 }
 
 /// 一筆待辦、一個資料夾的標籤：from 換成 to，位置不變；本來就有 to 就只留一個。和 core/src/tags.ts 一樣
