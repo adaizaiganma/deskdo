@@ -81,9 +81,44 @@
     const target = e.target as HTMLElement;
     if (!target.closest(`[data-row="${CSS.escape(editingId)}"]`)) setEditing(null);
   }
+
+  // ---- 鍵盤：↑↓ 移動，Enter 編輯（按鈕本來的動作），空白鍵完成，Delete 刪除 ----
+  let root = $state<HTMLDivElement>();
+
+  function onKey(e: KeyboardEvent) {
+    if (e.isComposing || e.ctrlKey || e.altKey || e.metaKey || e.shiftKey) return;
+    const target = e.target as HTMLElement;
+    // 焦點不在任何東西上時，按 ↓ 從第一筆開始
+    if (target === document.body) {
+      const first = e.key === "ArrowDown" && !editingId && root?.querySelector<HTMLElement>(".row .body");
+      if (!first) return;
+      e.preventDefault();
+      first.focus();
+      return;
+    }
+    const row = root?.contains(target) ? target.closest<HTMLElement>("[data-row]") : null;
+    if (!row) return;
+    const id = row.dataset.row!;
+    if (!target.matches(".body, .chk") || row.classList.contains("editing")) return;
+    const bodies = [...root!.querySelectorAll<HTMLElement>(".row .body")];
+    const at = bodies.findIndex((b) => row.contains(b));
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      bodies[at + (e.key === "ArrowDown" ? 1 : -1)]?.focus();
+    } else if ((e.key === " " && target.matches(".body")) || e.key === "Delete") {
+      e.preventDefault();
+      if (e.repeat) return;
+      const todo = store.find(id);
+      if (!todo || id.startsWith("tmp-")) return;
+      // 這一筆等一下就不見了，先移到旁邊那筆
+      (bodies[at + 1] ?? bodies[at - 1])?.focus();
+      if (e.key === "Delete") store.remove(todo);
+      else row.querySelector<HTMLElement>(".chk")?.click();
+    }
+  }
 </script>
 
-<svelte:window onpointerdown={onPointerDown} />
+<svelte:window onpointerdown={onPointerDown} onkeydown={onKey} />
 
 {#snippet peekRow(t: Todo)}
   <!-- 換到同一串的另一步時重建，才會重新載入標題、備註的草稿 -->
@@ -102,7 +137,7 @@
   {/each}
 {/snippet}
 
-<div class="list">
+<div class="list" bind:this={root}>
   {#if peek && peekOnTop}{@render peekRow(peek)}{/if}
   {#each groups as g (g.key)}
     <section transition:slide={{ duration: 200 }}>

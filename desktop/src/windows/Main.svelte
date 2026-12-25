@@ -247,6 +247,13 @@
     } else if (e.ctrlKey && e.key.toLowerCase() === "f") {
       e.preventDefault();
       openSearch();
+    } else if (!web && e.ctrlKey && !e.altKey && !e.shiftKey && !wizard && nav[Number(e.key) - 1]) {
+      // 瀏覽器的 Ctrl+數字 是切換分頁，網頁版不用
+      e.preventDefault();
+      go(nav[Number(e.key) - 1].id);
+    } else if (!web && e.ctrlKey && e.key === "," && !wizard) {
+      e.preventDefault();
+      go("settings");
     }
   }
 
@@ -323,8 +330,8 @@
             <span class="nlabel">{t("搜尋", "Search")}</span>
           </button>
         {/if}
-        {#each nav as n (n.id)}
-          <button class="nav" class:on={view === n.id || (n.id === "all" && view === "folders")} onclick={() => go(n.id)} title={collapsed ? n.label : undefined}>
+        {#each nav as n, i (n.id)}
+          <button class="nav" class:on={view === n.id || (n.id === "all" && view === "folders")} onclick={() => go(n.id)} title={web ? (collapsed ? n.label : undefined) : t(`${n.label}（Ctrl+${i + 1}）`, `${n.label} (Ctrl+${i + 1})`)}>
             <span class="nicon" class:accent={n.id === "home"}><Icon name={n.icon} /></span>
             <span class="nlabel">{n.label}</span>
             {#if n.count()}<span class="ncount" class:warn={n.id === "home" && store.overdueCount}>{n.count()}</span>{/if}

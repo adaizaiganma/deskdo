@@ -19,6 +19,24 @@
   /** 網頁版（寬螢幕）：沒有桌面小工具、App 更新、手動連線，可以登出 */
   const web = $derived(!!p?.web);
 
+  /** 鍵盤快捷鍵；網頁版沒有會和瀏覽器衝突的那幾個 */
+  const shortcuts = $derived<[string[], string][]>([
+    ...(web
+      ? []
+      : ([
+          [["Ctrl", "1–4"], t("切換主頁、全部、日曆、倒數日", "Go to Home, All, Calendar, Countdowns")],
+          [["Ctrl", ","], t("設定", "Settings")],
+          [["Ctrl", "N"], t("新增待辦", "Add a to-do")],
+        ] as [string[], string][])),
+    [["Ctrl", "F"], t("搜尋", "Search")],
+    [["Ctrl", "Z"], t("復原，可以連續按", "Undo, press again to go further back")],
+    [["↑", "↓"], t("在清單裡移動", "Move through the list")],
+    [["Enter"], t("編輯選到的待辦；編輯標題時收起來", "Edit the selected to-do, or close it from the title")],
+    [[t("空白鍵", "Space")], t("完成選到的待辦", "Complete the selected to-do")],
+    [["Delete"], t("刪除選到的待辦", "Delete the selected to-do")],
+    [["PageUp", "PageDown"], t("日曆換月份", "Change month in the calendar")],
+  ]);
+
   let apiBase = $state(store.prefs?.apiBase ?? "");
   let apiToken = $state(store.prefs?.apiToken ?? "");
   let pollSeconds = $state(store.prefs?.pollSeconds ?? 30);
@@ -391,6 +409,16 @@
     </section>
   {/if}
 
+  <details class="card keys">
+    <summary>{t("鍵盤快捷鍵", "Keyboard shortcuts")}</summary>
+    <dl>
+      {#each shortcuts as [keys, what] (what)}
+        <dt>{#each keys as k (k)}<kbd>{k}</kbd>{/each}</dt>
+        <dd>{what}</dd>
+      {/each}
+    </dl>
+  </details>
+
   {#if !web}
   <details class="card advanced">
     <summary>{t("進階：手動設定連線", "Advanced: manual connection")}</summary>
@@ -582,6 +610,38 @@
     padding-top: 10px;
     border-top: 1px solid var(--line);
     line-height: 1.6;
+  }
+  .keys summary {
+    cursor: pointer;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--sub);
+  }
+  .keys dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 9px 18px;
+    margin: 14px 0 0;
+    font-size: 13px;
+  }
+  .keys dt {
+    display: flex;
+    gap: 4px;
+  }
+  .keys dd {
+    margin: 0;
+  }
+  kbd {
+    min-width: 22px;
+    padding: 2px 7px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--bg2);
+    font: inherit;
+    font-size: 11.5px;
+    text-align: center;
+    color: var(--sub);
   }
   .card > .hint {
     margin: 0 0 12px;

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
-  import { untrack } from "svelte";
+  import { tick, untrack } from "svelte";
   import { fade, slide } from "svelte/transition";
   import { addDays, localDate, monthDay, nextMonday, relativeDue, rowDue } from "@deskdo/core/dates";
   import { Draft } from "@deskdo/core/draft";
@@ -30,6 +30,7 @@
   let draftTags = $state<string[]>([]);
   let draftPriority = $state<Todo["priority"]>("normal");
   let titleInput = $state<HTMLInputElement>();
+  let rowEl = $state<HTMLDivElement>();
   /** 展開的選單：tag = 選標籤，new = 新增下一步，link = 從現有的待辦挑一筆接在後面 */
   let panel = $state<"tag" | "new" | "link" | null>(null);
   let query = $state("");
@@ -254,17 +255,17 @@
 
   function titleKey(e: KeyboardEvent) {
     if (e.isComposing) return;
-    if (e.key === "Enter") onedit(null);
-    if (e.key === "Escape") {
-      draftTitle = todo.title;
-      onedit(null);
-    }
+    if (e.key !== "Enter" && e.key !== "Escape") return;
+    if (e.key === "Escape") draftTitle = todo.title;
+    onedit(null);
+    // 焦點回到這一列，才能繼續用方向鍵移動
+    tick().then(() => rowEl?.querySelector<HTMLElement>(".body")?.focus());
   }
 </script>
 
 <!-- 鍵盤使用者用 Enter／Esc（標題輸入框）收合，所以點擊收合不需要對應的按鍵處理 -->
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div class="row" class:editing class:done={todo.done} class:sending class:low class:waiting={!!waitingFor} data-row={todo.id} onpointerdown={(e) => (downOnBlank = isBlank(e.target))} onclick={onRowClick}>
+<div class="row" class:editing class:done={todo.done} class:sending class:low class:waiting={!!waitingFor} data-row={todo.id} bind:this={rowEl} onpointerdown={(e) => (downOnBlank = isBlank(e.target))} onclick={onRowClick}>
   <div class="line">
     <button
       class="chk"
