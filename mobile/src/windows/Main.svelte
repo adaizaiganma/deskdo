@@ -10,6 +10,7 @@
   import Drawer from "../components/Drawer.svelte";
   import Icon from "../components/Icon.svelte";
   import Toast from "../components/Toast.svelte";
+  import PostponeSheet from "../components/PostponeSheet.svelte";
   import TodoDetail from "../components/TodoDetail.svelte";
   import TopBar from "../components/TopBar.svelte";
   import { closeOnBack } from "../lib/back.svelte";
@@ -261,6 +262,9 @@
     <Drawer open={drawer} current={page} onclose={() => (drawer = false)} ongo={goPage} />
     {#if ui.adding}
       <AddSheet defaultTag={ui.adding.tag} defaultDue={ui.adding.due} onclose={() => (ui.adding = null)} />
+    {/if}
+    {#if ui.postponing}
+      <PostponeSheet id={ui.postponing} {today} onclose={() => (ui.postponing = null)} />
     {/if}
     {#if ui.detail}
       {#key ui.detail}
