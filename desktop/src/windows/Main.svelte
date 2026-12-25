@@ -13,6 +13,8 @@
   import { longDate } from "@deskdo/core/dates";
   import { focus } from "@deskdo/core/focus.svelte";
   import { copyList } from "@deskdo/core/listtext";
+  import SelectBar from "@deskdo/core/ui/SelectBar.svelte";
+  import { selection } from "@deskdo/core/select.svelte";
   import { reminderSettings } from "@deskdo/core/reminders.svelte";
   import { searcher } from "@deskdo/core/search";
   import { store } from "@deskdo/core/store.svelte";
@@ -470,6 +472,9 @@
                 {#if !doneOnly && store.tags.length}
                   <button class="tool" aria-pressed={byTag} onclick={toggleByTag} title={t("清單要依期限還是依標籤分組", "Group the list by due date or by tag")}>{byTag ? t("依標籤分組", "By tag") : t("依期限分組", "By due date")}</button>
                 {/if}
+                {#if !doneOnly && listed.length}
+                  <button class="tool" aria-pressed={selection.on} onclick={() => (selection.on ? selection.stop() : selection.start())} title={t("選好幾項一起改；也可以按住 Ctrl 點待辦", "Change several at once. You can also Ctrl+click a to-do")}>{t("選取", "Select")}</button>
+                {/if}
                 {#if listed.length}
                   <button class="tool" onclick={() => copyList(listed, today)} title={t("把下面的清單複製成文字，一行一項", "Copy the list below as text, one per line")}>{t("複製清單", "Copy list")}</button>
                 {/if}
@@ -492,10 +497,14 @@
                 doneLimit={doneOnly ? 300 : 50}
                 byDay={doneOnly}
                 byTag={byTag && view === "all"}
+                selectable={view === "all" && !doneOnly}
                 emptyText={searchText ? t(`找不到「${searchText}」`, `Nothing matches "${searchText}"`) : page.empty}
               />
             {/key}
             {#if doneOnly}<OldDone {today} filter={(x) => inScope(x) && matches(x)} />{/if}
+            {#if selection.on && view === "all" && !doneOnly}
+              <div class="select-bar"><SelectBar list={listed} /></div>
+            {/if}
             {/if}
           </div>
         </div>
@@ -815,6 +824,11 @@
   /* 靠右的工具 */
   .filters .tool {
     background: none;
+  }
+  .select-bar {
+    position: sticky;
+    bottom: 16px;
+    z-index: 5;
   }
   .filters .fill {
     flex: 1;

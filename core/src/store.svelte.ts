@@ -318,6 +318,18 @@ class Store {
     toast.show(ends ? t(`已刪除「${todo.title}」，之後也不會再重複`, `Deleted "${todo.title}". It won't repeat anymore`) : t(`已刪除「${todo.title}」`, `Deleted "${todo.title}"`), { undo: () => this.#call("undo_delete", { id: todo.id }), undoMs: DELETE_UNDO_MS });
   }
 
+  /** 一次刪除好幾項，一樣 5 秒內可以全部復原 */
+  removeMany(todos: Todo[]) {
+    const list = todos.filter((x) => !x.id.startsWith("tmp-"));
+    if (!list.length) return;
+    let error = "";
+    Promise.all(list.map((x) => invoke("delete_todo", { id: x.id }).then(() => true, (e) => ((error = String(e)), false)))).then((ok) => {
+      const failed = ok.filter((x) => !x).length;
+      if (failed) toast.error(t(`有 ${failed} 項沒有刪除：${error}`, `${plural(failed, "to-do")} couldn't be deleted: ${error}`));
+    });
+    toast.show(t(`已刪除 ${list.length} 項`, `Deleted ${plural(list.length, "to-do")}`), { undo: () => list.forEach((x) => this.#call("undo_delete", { id: x.id })), undoMs: DELETE_UNDO_MS });
+  }
+
   /** 安裝已下載的新版；Deskdo 會關閉，裝完自動重新開啟 */
   installUpdate() {
     return this.#call("install_update");

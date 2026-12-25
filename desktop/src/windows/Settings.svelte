@@ -35,6 +35,7 @@
     [["Enter"], t("編輯選到的待辦；編輯標題時收起來", "Edit the selected to-do, or close it from the title")],
     [[t("空白鍵", "Space")], t("完成選到的待辦", "Complete the selected to-do")],
     [["Delete"], t("刪除選到的待辦", "Delete the selected to-do")],
+    [["Ctrl", t("點待辦", "click")], t("在「全部」選取好幾項；再按住 Shift 點，選中間全部", "Select several to-dos in All; then Shift+click to select a range")],
     [["PageUp", "PageDown"], t("日曆換月份", "Change month in the calendar")],
   ]);
 

@@ -4,6 +4,7 @@
   import { flip } from "svelte/animate";
   import { fly, slide } from "svelte/transition";
   import { groupByTag, groupDone, groupOf, groupTodos, tagGroupOf, type Group } from "@deskdo/core/dates";
+  import { selection } from "@deskdo/core/select.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import Icon from "./Icon.svelte";
@@ -26,6 +27,8 @@
     byDay?: boolean;
     /** 未完成的依標籤分組，不傳就是依期限 */
     byTag?: boolean;
+    /** 可以多選（Ctrl 點一筆開始）；工具列由外面放 */
+    selectable?: boolean;
   }
   let {
     todos,
@@ -38,7 +41,28 @@
     flat = false,
     byDay = false,
     byTag = false,
+    selectable = false,
   }: Props = $props();
+
+  // ---- 多選 ----
+  const picking = $derived(selectable && selection.on);
+  $effect(() => {
+    if (picking) untrack(() => setEditing(null));
+  });
+  // 換頁、換篩選時清單會重建：選到一半的不留著
+  $effect(() => () => {
+    if (untrack(() => selectable)) selection.stop();
+  });
+
+  /** 多選時，點整列都是選取；攔在這一列自己的按鈕之前 */
+  function pickClick(e: MouseEvent, id: string) {
+    if (!selectable || editingId === id || (!selection.on && !e.ctrlKey && !e.metaKey)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (!selection.on) selection.start(id);
+    else if (e.shiftKey) selection.range(id, [...root!.querySelectorAll<HTMLElement>("[data-pick]")].map((x) => x.dataset.pick!));
+    else selection.toggle(id);
+  }
 
   let editingId = $state<string | null>(null);
   let pinned = $state<{ id: string; key: Group["key"] } | null>(null);
@@ -111,6 +135,10 @@
     } else if ((e.key === " " && target.matches(".body")) || e.key === "Delete") {
       e.preventDefault();
       if (e.repeat) return;
+      if (picking) {
+        if (e.key === " ") selection.toggle(id);
+        return;
+      }
       const todo = store.find(id);
       if (!todo || id.startsWith("tmp-")) return;
       // 這一筆等一下就不見了，先移到旁邊那筆
@@ -155,7 +183,9 @@
         </h3>
       {/if}
       {#each g.items as t (t.id)}
-        <div animate:flip={{ duration: 220 }} in:fly={{ y: -8, duration: 260 }} out:slide={{ duration: 220 }}>
+        <!-- 鍵盤用這一列裡面的按鈕（Enter、空白鍵），一樣會經過這裡 -->
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+        <div class:picking class:picked={picking && selection.has(t.id)} data-pick={t.id} onclickcapture={(e) => pickClick(e, t.id)} animate:flip={{ duration: 220 }} in:fly={{ y: -8, duration: 260 }} out:slide={{ duration: 220 }}>
           <TodoRow todo={t} {today} editing={editingId === t.id} onedit={setEditing} />
           {#if peek && !peekOnTop && peekHead === t.id}{@render peekRow(peek)}{/if}
         </div>
@@ -197,6 +227,47 @@
 </div>
 
 <style>
+  /* 多選：原本打勾的圓圈換成方形的選取框，點整列都是選取 */
+  .picking {
+    position: relative;
+    border-radius: 10px;
+    user-select: none;
+  }
+  .picking::before {
+    content: "";
+    position: absolute;
+    z-index: 1;
+    left: 11px;
+    top: 11px;
+    width: 18px;
+    height: 18px;
+    border-radius: 5px;
+    border: 1.6px solid var(--ring);
+    pointer-events: none;
+  }
+  .picking :global(.chk) {
+    opacity: 0;
+  }
+  .picked {
+    background: var(--accent-soft);
+  }
+  .picked::before {
+    border-color: var(--accent);
+    background: var(--accent);
+  }
+  .picked::after {
+    content: "";
+    position: absolute;
+    z-index: 2;
+    left: 17px;
+    top: 13.5px;
+    width: 5px;
+    height: 9px;
+    border: solid #fff;
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+    pointer-events: none;
+  }
   .list {
     padding-bottom: 16px;
   }
