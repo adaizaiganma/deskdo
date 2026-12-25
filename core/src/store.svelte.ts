@@ -61,10 +61,19 @@ class Store {
     this.snap = await invoke<Snapshot>("get_state");
     this.prefs = await invoke<Prefs>("get_prefs");
     this.appUpdate = (await invoke<UpdateInfo | null>("get_update")) ?? null;
-    setInterval(() => {
-      this.#localToday = localToday();
-      this.now = localTime();
-    }, 60_000);
+    this.#tick();
+    // 電腦睡醒、App 回到前景時計時器可能停過，馬上對一次時間
+    if (typeof document !== "undefined")
+      document.addEventListener("visibilitychange", () => document.visibilityState === "visible" && this.#tick());
+  }
+
+  #clock: ReturnType<typeof setTimeout> | undefined;
+  /** 更新日期和時間，並排在下一分鐘一開始再更新一次 */
+  #tick() {
+    clearTimeout(this.#clock);
+    this.#localToday = localToday();
+    this.now = localTime();
+    this.#clock = setTimeout(() => this.#tick(), 60_000 - (Date.now() % 60_000) + 50);
   }
 
   /** 執行指令；失敗時顯示錯誤並回傳 undefined */

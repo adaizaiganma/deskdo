@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
   import { addMonths, dayDistance, longDate, monthGrid, monthTitle, weekdayHeads } from "@deskdo/core/dates";
+  import { onNewDay } from "@deskdo/core/newday.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
   import Icon from "./Icon.svelte";
@@ -70,6 +71,13 @@
   function shift(n: number) {
     month = addMonths(month, n);
   }
+
+  // 開著過了午夜：還停在「今天」的話跟著換到新的今天
+  onNewDay((was, now) => {
+    if (selected !== was) return;
+    selected = now;
+    if (month === was.slice(0, 7)) month = now.slice(0, 7);
+  });
 
   function goToday() {
     month = today.slice(0, 7);

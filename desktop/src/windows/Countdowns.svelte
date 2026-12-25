@@ -3,6 +3,7 @@
   import Icon from "../components/Icon.svelte";
   import { countdowns, resolve, type Countdown } from "@deskdo/core/countdowns.svelte";
   import { addDays, dayDistance, diffDays, fullDate, shiftDays, spanText } from "@deskdo/core/dates";
+  import { onNewDay } from "@deskdo/core/newday.svelte";
   import { store } from "@deskdo/core/store.svelte";
   import { toast } from "@deskdo/core/toast.svelte";
 
@@ -65,6 +66,11 @@
   let base = $state(store.today);
   let sign = $state<1 | -1>(1);
   let amount = $state(100);
+  // 開著過了午夜：還停在「今天」的跟著換
+  onNewDay((was, now) => {
+    if (from === was) from = now;
+    if (base === was) base = now;
+  });
 
   const diff = $derived(from && to ? diffDays(from, to) : null);
   const added = $derived(base && Number.isFinite(amount) ? shiftDays(base, sign * Math.trunc(amount)) : null);

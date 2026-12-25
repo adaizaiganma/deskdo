@@ -31,6 +31,20 @@ describe("update", () => {
   });
 });
 
+describe("clock", () => {
+  test("changes right at the minute, and rolls over to the next day", async () => {
+    vi.useFakeTimers({ now: new Date(2030, 0, 9, 23, 58, 40) });
+    store.snap = { ...store.snap, today: "2030-01-09", todos: [] };
+    answer((cmd) => (cmd === "get_state" ? store.snap : null));
+    await store.init();
+    expect([store.today, store.now]).toEqual(["2030-01-09", "23:58"]);
+    vi.advanceTimersByTime(20_100);
+    expect(store.now).toBe("23:59");
+    vi.advanceTimersByTime(60_000);
+    expect([store.today, store.now]).toEqual(["2030-01-10", "00:00"]);
+  });
+});
+
 describe("moveToToday", () => {
   const todo = (id: string, due: string | null, dueTime: string | null = null) => normalized({ id, title: id, due, dueTime });
 
