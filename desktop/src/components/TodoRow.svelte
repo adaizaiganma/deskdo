@@ -52,6 +52,10 @@
   const checked = $derived(todo.done || checking);
   /** 備註裡有檢查清單時，顯示做到第幾項 */
   const progress = $derived(checkProgress(todo.note));
+  /** 清單上直接展開檢查項目，不用打開編輯 */
+  let ticking = $state(false);
+  const items = $derived(progress && !todo.done ? checkItems(todo.note) : []);
+  const upNext = $derived(items.find((c) => !c.done));
   const source = $derived(({ email: t("來自 Gmail", "From Gmail"), claude: t("由 AI 助理新增", "Added by AI assistant"), manual: t("手動新增", "Added manually") } as Record<string, string>)[todo.source] ?? "");
   const created = $derived(localDate(todo.createdAt));
   const next = $derived(todo.done ? undefined : store.nextOf.get(todo.id));
@@ -402,7 +406,7 @@
             {/if}
             {#each todo.tags as tag (tag)}<span class="mi tagname" title="#{tag}"><span class="clip">#{tag}</span></span>{/each}
             {#if todo.source === "email"}<span class="mi"><Icon name="mail" size={12} stroke={1.5} />Gmail</span>{/if}
-            {#if todo.note}<span class="mi" title={todo.note}><Icon name="note" size={12} stroke={1.5} />{progress ? `${progress.done}/${progress.total}` : t("備註", "Note")}</span>{/if}
+            {#if todo.note && !(progress && !todo.done)}<span class="mi" title={todo.note}><Icon name="note" size={12} stroke={1.5} />{t("備註", "Note")}</span>{/if}
           </span>
         {/if}
       </button>
@@ -435,6 +439,18 @@
       {/each}
       <button class="pill" onclick={openEditor}>{t("其他日期…", "Other date…")}</button>
     </div>
+  {/if}
+  {#if progress && !todo.done && !editing}
+    <button class="next steps-line" onclick={() => (ticking = !ticking)} aria-expanded={ticking} title={ticking ? t("收起檢查清單", "Hide the checklist") : t("展開檢查清單", "Show the checklist")}>
+      <b>{progress.done}/{progress.total}</b>{upNext ? upNext.text : t("都做完了", "All done")}<span class="chev" class:down={ticking}><Icon name="chevron" size={10} stroke={1.8} /></span>
+    </button>
+    {#if ticking}
+      <div class="checks inline" transition:slide={{ duration: 130 }}>
+        {#each items as c (c.line)}
+          <label class:did={c.done}><input type="checkbox" checked={c.done} disabled={sending} onchange={() => patch({ note: toggleCheck(todo.note ?? "", c.line) })} /><span>{c.text}</span></label>
+        {/each}
+      </div>
+    {/if}
   {/if}
   {#if next && !editing}
     <button class="next" onclick={() => onedit(next.id)} title={t("編輯下一步", "Edit next step")}>
@@ -887,6 +903,24 @@
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .steps-line b {
+    margin-right: 6px;
+    font-weight: 500;
+    color: var(--sub);
+    font-variant-numeric: tabular-nums;
+  }
+  .steps-line .chev {
+    display: inline-block;
+    margin-left: 5px;
+    vertical-align: -1px;
+    transition: transform 0.15s;
+  }
+  .steps-line .chev.down {
+    transform: rotate(90deg);
+  }
+  .checks.inline {
+    padding: 0 10px 10px 32px;
   }
   .next:hover {
     color: var(--accent);

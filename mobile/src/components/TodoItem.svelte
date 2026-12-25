@@ -1,7 +1,7 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
   import { slide } from "svelte/transition";
-  import { checkProgress } from "@deskdo/core/checklist";
+  import { checkItems, checkProgress, toggleCheck } from "@deskdo/core/checklist";
   import { localDate, monthDay, relativeDue, rowDue } from "@deskdo/core/dates";
   import { draftOf } from "@deskdo/core/draft";
   import { findLinks } from "@deskdo/core/findlinks";
@@ -27,11 +27,15 @@
   const checked = $derived(todo.done || checking);
   /** 備註裡有檢查清單時，顯示做到第幾項 */
   const progress = $derived(checkProgress(todo.note));
+  /** 清單上直接展開檢查項目，不用打開詳情 */
+  let ticking = $state(false);
+  const items = $derived(progress && !todo.done ? checkItems(todo.note) : []);
+  const upNext = $derived(items.find((c) => !c.done));
   const next = $derived(todo.done ? undefined : store.nextOf.get(todo.id));
   /** 前一步還沒完成（標籤頁、搜尋時才看得到） */
   const waitingFor = $derived(store.waiting.has(todo.id) ? store.prevOf(todo) : undefined);
   const doneOn = $derived(todo.done && todo.doneAt ? monthDay(localDate(todo.doneAt) ?? today, today) : "");
-  const hasMeta = $derived(high || low || todo.tags.length > 0 || todo.source === "email" || !!todo.note || !!doneOn || !!waitingFor || (!!todo.repeat && !todo.done));
+  const hasMeta = $derived(high || low || todo.tags.length > 0 || todo.source === "email" || (!!todo.note && !items.length) || !!doneOn || !!waitingFor || (!!todo.repeat && !todo.done));
 
   function toggle() {
     if (sending || checking) return;
@@ -119,7 +123,7 @@
           {#if todo.repeat && todo.due && !todo.done}<span class="mi"><Icon name="repeat" size={13} />{repeatLabel(todo.repeat, todo.repeatOn ?? todo.due)}</span>{/if}
           {#each todo.tags as tag (tag)}<span class="mi clip">#{tag}</span>{/each}
           {#if todo.source === "email"}<span class="mi"><Icon name="mail" size={13} />Gmail</span>{/if}
-          {#if todo.note}<span class="mi"><Icon name="note" size={13} />{progress ? `${progress.done}/${progress.total}` : t("備註", "Note")}</span>{/if}
+          {#if todo.note && !items.length}<span class="mi"><Icon name="note" size={13} />{t("備註", "Note")}</span>{/if}
         </span>
       {/if}
       {#if next}
@@ -134,6 +138,18 @@
     {/if}
   </button>
 </div>
+{#if progress && items.length}
+  <button class="steps-line" onclick={() => (ticking = !ticking)} aria-expanded={ticking}>
+    <b>{progress.done}/{progress.total}</b><span class="clip">{upNext ? upNext.text : t("都做完了", "All done")}</span><span class="chev" class:up={ticking}><Icon name="chevronDown" size={16} /></span>
+  </button>
+  {#if ticking}
+    <div class="checks" transition:slide={{ duration: 150 }}>
+      {#each items as c (c.line)}
+        <label class:did={c.done}><input type="checkbox" checked={c.done} disabled={sending} onchange={() => store.update(todo.id, { note: toggleCheck(todo.note ?? "", c.line) })} /><span>{c.text}</span></label>
+      {/each}
+    </div>
+  {/if}
+{/if}
 {#if reading}
   <div class="reading" transition:slide={{ duration: 150 }}>
     <p>{todo.note || t("沒有備註", "No note")}</p>
@@ -286,6 +302,54 @@
   .next {
     font-size: 13px;
     color: var(--faint);
+  }
+  .steps-line {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 36px;
+    margin-top: -6px;
+    padding: 0 16px 6px 52px;
+    font-size: 13px;
+    color: var(--sub);
+    background: var(--row-bg, var(--bg));
+    text-align: left;
+  }
+  .steps-line b {
+    font-variant-numeric: tabular-nums;
+    font-weight: 500;
+  }
+  .steps-line .chev {
+    display: grid;
+    transition: transform 0.15s;
+  }
+  .steps-line .chev.up {
+    transform: rotate(180deg);
+  }
+  .checks {
+    padding: 0 16px 10px 52px;
+    background: var(--row-bg, var(--bg));
+  }
+  .checks label {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-height: 44px;
+    font-size: 15px;
+    line-height: 1.4;
+    overflow-wrap: anywhere;
+  }
+  .checks input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+  .checks .did {
+    color: var(--faint);
+    text-decoration: line-through;
   }
   .reading {
     display: flex;
