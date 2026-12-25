@@ -1,6 +1,6 @@
-import { t } from "@deskdo/core/i18n.svelte";
-import { compareDue, diffDays } from "@deskdo/core/dates";
-import type { Todo } from "@deskdo/core/types";
+import { t } from "./i18n.svelte";
+import { addDays, compareDue, diffDays, relativeDue } from "./dates";
+import type { Todo, TodoPatch } from "./types";
 
 /**
  * 艾森豪矩陣：依優先和期限自動分類。
@@ -32,4 +32,23 @@ export function quadrants(todos: Todo[], today: string): Quadrant[] {
     { key: "quick", title: t("盡快處理", "Get it done"), axis: t("不重要・緊急", "Not important · Urgent"), items: sorted.filter((t) => !important(t) && urgent(t)) },
     { key: "later", title: t("有空再做", "Someday"), axis: t("不重要・不緊急", "Not important · Not urgent"), items: sorted.filter((t) => !important(t) && !urgent(t)) },
   ];
+}
+
+/** 拖到某一格要改什麼，才會真的落在那一格：上下改優先，左右改期限（緊急 = 今天，不緊急 = 3 天後）。本來就在那一格的不改 */
+export function dropPatch(x: Todo, key: QuadrantKey, today: string, now: string): TodoPatch {
+  const patch: TodoPatch = {};
+  const important = key === "do" || key === "plan";
+  if (important !== (x.priority === "high")) patch.priority = important ? "high" : "normal";
+  const urgent = key === "do" || key === "quick";
+  if (urgent === isUrgent(x, today)) return patch;
+  patch.due = urgent ? today : addDays(today, URGENT_DAYS + 1);
+  // 改到今天、時間卻已經過了，會馬上變成逾期
+  if (urgent && x.dueTime && x.dueTime < now) patch.dueTime = null;
+  return patch;
+}
+
+/** 這樣改會變成什麼，拖曳時顯示在那一格 */
+export function patchText(p: TodoPatch, today: string): string {
+  const day = p.due ? relativeDue(p.due, today) : "";
+  return [p.priority && (p.priority === "high" ? t("高優先", "High priority") : t("一般優先", "Normal priority")), day && t(`${day}${/\d$/.test(day) ? " " : ""}到期`, `due ${day}`)].filter(Boolean).join(t("、", ", "));
 }

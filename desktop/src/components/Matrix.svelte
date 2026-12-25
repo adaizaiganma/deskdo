@@ -1,13 +1,11 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
-  import { compareDue, diffDays, rowDue } from "@deskdo/core/dates";
+  import { rowDue } from "@deskdo/core/dates";
+  import { dropPatch, patchText, quadrants, type Quadrant, type QuadrantKey } from "@deskdo/core/matrix";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
 
-  /**
-   * 艾森豪矩陣：依優先和期限自動分類。
-   * 重要 = 高優先；緊急 = 已經逾期，或 3 天內（今天、明天、後天）到期。
-   */
+  /** 艾森豪矩陣，分類的規則在 core/matrix.ts。拖到別格會改優先、期限 */
   interface Props {
     today: string;
     matches: (t: Todo) => boolean;
@@ -15,48 +13,64 @@
   }
   let { today, matches, onpick }: Props = $props();
 
-  const URGENT_DAYS = 2;
+  const quads = $derived(quadrants(store.open.filter(matches), today));
 
-  const sorted = $derived(
-    store.open
-      .filter(matches)
-      .sort(
-        (a, b) =>
-          compareDue(a, b),
-      ),
-  );
-  const urgent = (t: Todo) => !!t.due && diffDays(today, t.due) <= URGENT_DAYS;
-  const important = (t: Todo) => t.priority === "high";
+  // ---- 拖到別格 ----
+  let drag = $state<{ todo: Todo; x: number; y: number; moved: boolean; over: QuadrantKey | null } | null>(null);
+  /** 剛拖完放開時會再觸發一次 click，不要當成點擊 */
+  let suppressClick = false;
+  const drop = $derived(drag?.over ? dropPatch(drag.todo, drag.over, today, store.now) : null);
+  const willChange = $derived(!!drop && Object.keys(drop).length > 0);
 
-  const quadrants = $derived([
-    { key: "do", title: t("馬上做", "Do now"), axis: t("重要・緊急", "Important · Urgent"), items: sorted.filter((t) => important(t) && urgent(t)) },
-    { key: "plan", title: t("排時間做", "Schedule"), axis: t("重要・不緊急", "Important · Not urgent"), items: sorted.filter((t) => important(t) && !urgent(t)) },
-    { key: "quick", title: t("盡快處理", "Get it done"), axis: t("不重要・緊急", "Not important · Urgent"), items: sorted.filter((t) => !important(t) && urgent(t)) },
-    { key: "later", title: t("有空再做", "Someday"), axis: t("不重要・不緊急", "Not important · Not urgent"), items: sorted.filter((t) => !important(t) && !urgent(t)) },
-  ]);
+  function dragStart(e: PointerEvent, x: Todo) {
+    // 觸控要留給捲動
+    if (e.button !== 0 || e.pointerType === "touch" || x.id.startsWith("tmp-")) return;
+    drag = { todo: x, x: e.clientX, y: e.clientY, moved: false, over: null };
+  }
+
+  function dragMove(e: PointerEvent) {
+    if (!drag) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
+    const cell = document.elementFromPoint(e.clientX, e.clientY)?.closest<HTMLElement>("[data-quadrant]");
+    drag = { ...drag, x: e.clientX, y: e.clientY, moved: true, over: (cell?.dataset.quadrant as QuadrantKey | undefined) ?? null };
+  }
+
+  function dragEnd() {
+    if (!drag) return;
+    const { todo, moved } = drag;
+    const patch = drop;
+    drag = null;
+    if (!moved) return;
+    suppressClick = true;
+    setTimeout(() => (suppressClick = false));
+    if (patch && Object.keys(patch).length) store.change([{ todo, patch }], t(`「${todo.title}」改成${patchText(patch, today)}`, `"${todo.title}" is now ${patchText(patch, today).toLowerCase()}`));
+  }
 </script>
 
-<section class="matrix" aria-label={t("優先矩陣", "Priority matrix")} title={t("高優先算重要，3 天內到期或逾期算緊急", "High priority counts as important; due within 3 days or overdue counts as urgent")}>
+<svelte:window onpointermove={dragMove} onpointerup={dragEnd} onpointercancel={() => (drag = null)} onkeydown={(e) => e.key === "Escape" && (drag = null)} />
+
+<section class="matrix" class:dragging={drag?.moved} aria-label={t("優先矩陣", "Priority matrix")} title={t("高優先算重要，3 天內到期或逾期算緊急；拖到別格就會改", "High priority counts as important; due within 3 days or overdue counts as urgent. Drag a to-do to another box to change it")}>
   <div class="cols" aria-hidden="true">
     <span></span><span>{t("緊急", "Urgent")}</span><span>{t("不緊急", "Not urgent")}</span>
   </div>
   <div class="grid">
     <span class="row-label" aria-hidden="true">{t("重要", "Important")}</span>
-    {#each quadrants.slice(0, 2) as q (q.key)}{@render quadrant(q)}{/each}
+    {#each quads.slice(0, 2) as q (q.key)}{@render quadrant(q)}{/each}
     <span class="row-label" aria-hidden="true">{t("不重要", "Not important")}</span>
-    {#each quadrants.slice(2) as q (q.key)}{@render quadrant(q)}{/each}
+    {#each quads.slice(2) as q (q.key)}{@render quadrant(q)}{/each}
   </div>
 </section>
 
-{#snippet quadrant(q: { key: string; title: string; axis: string; items: Todo[] })}
-  <div class="q {q.key}" aria-label="{q.title} ({q.axis})">
+{#snippet quadrant(q: Quadrant)}
+  {@const over = drag?.moved && drag.over === q.key && willChange}
+  <div class="q {q.key}" class:drop={over} data-quadrant={q.key} aria-label="{q.title} ({q.axis})">
     <div class="qhead">
       <span class="qtitle">{q.title}</span>
-      <span class="qcount">{q.items.length}</span>
+      {#if over && drop}<span class="hint">{patchText(drop, today)}</span>{:else}<span class="qcount">{q.items.length}</span>{/if}
     </div>
     {#each q.items as t (t.id)}
       {@const due = t.due ? rowDue(t.due, today, t.dueTime, store.now) : null}
-      <button class="item" onclick={() => onpick(t)} title={t.title}>
+      <button class="item" class:lifted={drag?.moved && drag.todo.id === t.id} onpointerdown={(e) => dragStart(e, t)} onclick={() => suppressClick || onpick(t)} title={t.title}>
         <span class="ititle">{t.title}</span>
         {#if due}<span class="idue {due.tone}">{due.count}</span>{/if}
       </button>
@@ -65,6 +79,10 @@
     {/each}
   </div>
 {/snippet}
+
+{#if drag?.moved}
+  <div class="ghost" style:left="{drag.x}px" style:top="{drag.y}px">{drag.todo.title}</div>
+{/if}
 
 <style>
   /* 填滿組件的格子；每一格的待辦太多時在格子裡捲動 */
@@ -119,6 +137,43 @@
     background: var(--inner, var(--raised));
     box-shadow: 0 0 0 1px var(--line);
     border-top: 3px solid var(--tone);
+  }
+  .q.drop {
+    background: var(--accent-soft);
+    outline: 2px solid var(--accent);
+    outline-offset: -1px;
+  }
+  .hint {
+    margin-left: auto;
+    font-size: calc(12px * var(--fs, 1));
+    color: var(--accent);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dragging,
+  .dragging .item {
+    cursor: grabbing;
+    user-select: none;
+  }
+  .item.lifted {
+    opacity: 0.35;
+  }
+  .ghost {
+    position: fixed;
+    z-index: 50;
+    max-width: 180px;
+    padding: 3px 10px;
+    border-radius: 6px;
+    background: var(--raised);
+    color: var(--text);
+    box-shadow: var(--pop-shadow);
+    font-size: 12px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    pointer-events: none;
+    transform: translate(-50%, -130%);
   }
   .q.do {
     --tone: var(--warn);
