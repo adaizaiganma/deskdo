@@ -329,6 +329,7 @@ class DeskdoWidget : AppWidgetProvider() {
 
     /** 打開 App 並展開這一筆（App 前端回到前景時透過 WidgetPlugin.takeOpen 拿） */
     private fun openApp(context: Context, todoId: String) {
+      OpenRequest.clear()
       OpenRequest.todo = todoId
       context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }

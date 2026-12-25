@@ -109,6 +109,9 @@ pub struct Open {
     tag: Option<String>,
     #[serde(default)]
     today: bool,
+    /// 從別的 App 分享過來的標題和文字
+    subject: Option<String>,
+    text: Option<String>,
 }
 
 /// 小工具、通知上點了什麼（WidgetPlugin.takeOpen）；要在非主執行緒呼叫，Kotlin 端在主執行緒執行

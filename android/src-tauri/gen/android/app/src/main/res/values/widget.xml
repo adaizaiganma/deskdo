@@ -6,6 +6,7 @@
     <string name="widget_refresh">立即更新</string>
     <string name="widget_add">新增待辦</string>
     <string name="widget_high">高優先</string>
+    <string name="share_label">加到待辦</string>
     <string name="widget_low">低優先</string>
     <string name="widget_note">備註</string>
     <color name="widget_bg">#BFFFFFFF</color>

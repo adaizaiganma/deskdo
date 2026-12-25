@@ -36,7 +36,17 @@ class MainActivity : TauriActivity() {
 
   /** 通知、小工具點進來的：記下要打開什麼，網頁再來拿（onResume） */
   private fun take(intent: Intent) {
+    if (intent.action == Intent.ACTION_SEND) {
+      // 別的 App 分享過來的；怎麼拆成標題和備註由網頁決定（core/src/share.ts）
+      val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() ?: return
+      OpenRequest.clear()
+      OpenRequest.view = "add"
+      OpenRequest.text = text.take(MAX_SHARED)
+      OpenRequest.subject = (intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT) ?: intent.getCharSequenceExtra(Intent.EXTRA_TITLE))?.toString()?.take(500)
+      return
+    }
     if (intent.action != ACTION_OPEN) return
+    OpenRequest.clear()
     OpenRequest.todo = intent.getStringExtra(EXTRA_TODO)
     OpenRequest.view = intent.getStringExtra(EXTRA_VIEW)
     OpenRequest.tag = intent.getStringExtra(EXTRA_TAG)
@@ -49,6 +59,7 @@ class MainActivity : TauriActivity() {
     const val EXTRA_VIEW = "view"
     const val EXTRA_TAG = "tag"
     const val EXTRA_TODAY = "today"
+    private const val MAX_SHARED = 20_000
   }
 
   /**

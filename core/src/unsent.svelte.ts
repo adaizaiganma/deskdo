@@ -4,6 +4,8 @@
  */
 class Unsent {
   text = $state("");
+  /** 要一起存進備註的（從別的 App 分享過來的網址）；只有手機的新增面板會用到 */
+  note = $state("");
 }
 
 export const unsent = new Unsent();

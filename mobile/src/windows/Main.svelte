@@ -7,7 +7,10 @@
   import { GROUP_BY, groupByLabel, grouping, type GroupBy } from "@deskdo/core/grouping.svelte";
   import { reminderSettings } from "@deskdo/core/reminders.svelte";
   import { searcher } from "@deskdo/core/search";
+  import { pasted } from "@deskdo/core/pasted.svelte";
+  import { fromShare } from "@deskdo/core/share";
   import { store } from "@deskdo/core/store.svelte";
+  import { unsent } from "@deskdo/core/unsent.svelte";
   import type { Todo } from "@deskdo/core/types";
   import AddSheet from "../components/AddSheet.svelte";
   import BottomNav, { type Tab } from "../components/BottomNav.svelte";
@@ -113,6 +116,15 @@
     return null;
   });
 
+  /** 從別的 App 分享過來的：放進新增面板，按了「新增」才存 */
+  function takeShared(subject: string | null, text: string | null) {
+    const s = fromShare(subject, text);
+    unsent.text = s.title;
+    unsent.note = s.note;
+    pasted.clear();
+    if (s.lines) pasted.offer(s.lines);
+  }
+
   onMount(() => {
     focus.drive();
     reminderSettings.drive(false);
@@ -124,10 +136,13 @@
     });
     // 從主畫面小工具、通知打開 App 時，打開那一筆的詳情或那一頁。剛啟動時資料可能還沒載入，等找到為止
     const openRequested = async () => {
-      const r = await invoke<{ id: string | null; view: string | null; tag: string | null; today: boolean } | null>("take_open");
+      const r = await invoke<{ id: string | null; view: string | null; tag: string | null; today: boolean; subject: string | null; text: string | null } | null>("take_open");
       if (!r || wizard) return;
       if (r.id) store.focus = r.id;
-      else if (r.view === "add") ui.add({ tag: r.tag, due: r.today ? store.today : null });
+      else if (r.view === "add") {
+        if (r.subject || r.text) takeShared(r.subject, r.text);
+        ui.add({ tag: r.tag, due: r.today ? store.today : null });
+      }
       else if (r.view === "home") goTab("home");
       else if (r.view) goPage(r.view);
     };

@@ -52,6 +52,10 @@ class Pasted {
     const lines = splitLines(e.clipboardData?.getData("text/plain") ?? "");
     if (lines.length < 2 || this.busy) return;
     e.preventDefault();
+    this.offer(lines);
+  }
+
+  offer(lines: string[]) {
     this.lines = lines.slice(0, MAX_LINES);
     this.cut = lines.length - this.lines.length;
   }

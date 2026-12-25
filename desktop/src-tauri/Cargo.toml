@@ -1,6 +1,6 @@
 [package]
 name = "deskdo"
-version = "1.0.47"
+version = "1.0.48"
 edition = "2021"
 
 [lib]

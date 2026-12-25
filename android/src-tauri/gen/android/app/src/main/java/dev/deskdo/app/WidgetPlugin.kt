@@ -50,8 +50,9 @@ class WidgetPlugin(private val activity: Activity) : Plugin(activity) {
     r.put("view", OpenRequest.view)
     r.put("tag", OpenRequest.tag)
     r.put("today", OpenRequest.today)
-    OpenRequest.todo = null
-    OpenRequest.view = null
+    r.put("subject", OpenRequest.subject)
+    r.put("text", OpenRequest.text)
+    OpenRequest.clear()
     invoke.resolve(r)
   }
 
@@ -93,4 +94,16 @@ object OpenRequest {
   /** 新增面板預設的標籤、要不要放在今天 */
   @Volatile var tag: String? = null
   @Volatile var today = false
+  /** 從別的 App 分享過來的標題（不一定有）和文字 */
+  @Volatile var subject: String? = null
+  @Volatile var text: String? = null
+
+  fun clear() {
+    todo = null
+    view = null
+    tag = null
+    today = false
+    subject = null
+    text = null
+  }
 }
