@@ -122,16 +122,19 @@
       if (v === "home" || v === "all" || v === "calendar" || v === "countdown") goTab(v);
       else goPage(v);
     });
-    // 從主畫面小工具點了某一筆打開 App 時，打開那一筆的詳情。剛啟動時資料可能還沒載入，等找到為止
-    const openFromWidget = async () => {
-      const id = await invoke<string | null>("take_widget_todo");
-      if (id && !wizard) store.focus = id;
+    // 從主畫面小工具、通知打開 App 時，打開那一筆的詳情或那一頁。剛啟動時資料可能還沒載入，等找到為止
+    const openRequested = async () => {
+      const r = await invoke<{ id: string | null; view: string | null } | null>("take_open");
+      if (!r || wizard) return;
+      if (r.id) store.focus = r.id;
+      else if (r.view === "home") goTab("home");
+      else if (r.view) goPage(r.view);
     };
-    openFromWidget();
-    addEventListener("deskdo-open", openFromWidget);
+    openRequested();
+    addEventListener("deskdo-open", openRequested);
     return () => {
       off.then((f) => f());
-      removeEventListener("deskdo-open", openFromWidget);
+      removeEventListener("deskdo-open", openRequested);
     };
   });
 

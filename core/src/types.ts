@@ -44,6 +44,8 @@ export interface Snapshot {
 }
 
 export interface Prefs {
+  /** App 才有：android、windows */
+  platform?: string;
   apiBase: string;
   apiToken: string;
   pollSeconds: number;

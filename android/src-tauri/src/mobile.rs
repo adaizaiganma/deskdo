@@ -6,6 +6,7 @@
 
 use crate::store::{self, Folder, Snapshot, Todo};
 use serde::Serialize;
+use serde_json::json;
 use std::{collections::HashSet, sync::Mutex};
 use tauri::{
     plugin::{Builder, PluginHandle, TauriPlugin},
@@ -97,14 +98,55 @@ fn widget_items(todos: &[Todo]) -> Vec<Item<'_>> {
         .collect()
 }
 
-/// 小工具上點了哪一筆待辦（WidgetPlugin.takeOpen）；要在非主執行緒呼叫，Kotlin 端在主執行緒執行
-pub fn take_open_todo(app: &AppHandle) -> Option<String> {
-    #[derive(serde::Deserialize)]
-    struct Open {
-        id: Option<String>,
-    }
+/// 從小工具、通知點進來時要打開什麼
+#[derive(serde::Deserialize, Serialize)]
+pub struct Open {
+    /// 待辦的 id
+    id: Option<String>,
+    /// 哪一頁
+    view: Option<String>,
+}
+
+/// 小工具、通知上點了什麼（WidgetPlugin.takeOpen）；要在非主執行緒呼叫，Kotlin 端在主執行緒執行
+pub fn take_open(app: &AppHandle) -> Option<Open> {
     let widget = app.try_state::<Widget>()?;
-    call::<Open>(&widget.0, "takeOpen", ())?.id
+    call(&widget.0, "takeOpen", ())
+}
+
+// ---- 通知（Reminders.kt）。都是 async：等 Kotlin 回覆時不要卡住主執行緒 ----
+
+/// 到了 at（毫秒）跳出通知；id 一樣的會蓋掉前一個
+#[tauri::command]
+pub async fn notify_at(app: AppHandle, id: String, at: i64, title: String, body: String) {
+    if let Some(w) = app.try_state::<Widget>() {
+        call::<serde_json::Value>(&w.0, "notifyAt", json!({ "id": id, "at": at, "title": title, "body": body }));
+    }
+}
+
+#[tauri::command]
+pub async fn notify_cancel(app: AppHandle, id: String) {
+    if let Some(w) = app.try_state::<Widget>() {
+        call::<serde_json::Value>(&w.0, "notifyCancel", json!({ "id": id }));
+    }
+}
+
+/// 問使用者能不能通知；回傳現在能不能
+#[tauri::command]
+pub async fn notify_allow(app: AppHandle) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Allowed {
+        ok: bool,
+    }
+    let Some(w) = app.try_state::<Widget>() else { return false };
+    call::<Allowed>(&w.0, "notifyAllow", ()).is_some_and(|a| a.ok)
+}
+
+/// 到期提醒的設定；要跳哪些由 Kotlin 自己算，App 沒開也會跳
+#[tauri::command]
+pub async fn set_reminders(app: AppHandle, config: serde_json::Value) {
+    if let Some(w) = app.try_state::<Widget>() {
+        call::<serde_json::Value>(&w.0, "reminders", config);
+    }
 }
 
 /// 換了語言：用目前的清單重送一次

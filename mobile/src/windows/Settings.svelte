@@ -267,7 +267,7 @@
     </section>
   {/if}
 
-  {#if p?.configured && web}
+  {#if p?.configured}
     <section class="card">
       <h2>{t("提醒", "Reminders")}</h2>
       <ReminderSettings />
@@ -559,7 +559,7 @@
     word-break: break-all;
   }
   .advanced {
-    padding: 4px 4px 0;
+    padding: 4px 18px;
   }
   .advanced summary {
     min-height: 48px;

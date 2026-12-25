@@ -34,7 +34,11 @@ pub fn run() {
                 windows::get_prefs,
                 windows::save_connection,
                 windows::open_main,
-                windows::take_widget_todo,
+                windows::take_open,
+                mobile::notify_at,
+                mobile::notify_cancel,
+                mobile::notify_allow,
+                mobile::set_reminders,
             ],
         ))
         .setup(|app| {

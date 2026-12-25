@@ -104,8 +104,8 @@ pub fn open_main(app: AppHandle, view: Option<String>) {
     show_main(&app, view.as_deref());
 }
 
-/// 在主畫面小工具上點了哪一筆待辦（App 打開後展開它）；拿過就清掉
+/// 在主畫面小工具、通知上點了什麼（App 打開後展開它）；拿過就清掉
 #[tauri::command]
-pub async fn take_widget_todo(app: AppHandle) -> Option<String> {
-    crate::mobile::take_open_todo(&app)
+pub async fn take_open(app: AppHandle) -> Option<crate::mobile::Open> {
+    crate::mobile::take_open(&app)
 }

@@ -44,7 +44,7 @@ class DeskdoWidget : AppWidgetProvider() {
 
   /** 最後一個小工具被拿掉：不用再定時抓了 */
   override fun onDisabled(context: Context) {
-    alarms(context).cancel(tickIntent(context))
+    if (!Reminders.on(context)) alarms(context).cancel(tickIntent(context))
   }
 
   override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: android.os.Bundle) {
@@ -84,7 +84,7 @@ class DeskdoWidget : AppWidgetProvider() {
     val pending = goAsync()
     thread {
       try {
-        WidgetStore.fetch(context, TICK_FETCH_AGE_MS)
+        if (WidgetStore.fetch(context, TICK_FETCH_AGE_MS)) Reminders.schedule(context)
         refreshChanged(context)
       } finally {
         pending.finish()
@@ -97,7 +97,10 @@ class DeskdoWidget : AppWidgetProvider() {
     val pending = goAsync()
     thread {
       try {
-        if (WidgetStore.fetch(context, minAgeMs)) refreshAll(context)
+        if (WidgetStore.fetch(context, minAgeMs)) {
+          Reminders.schedule(context)
+          refreshAll(context)
+        }
       } finally {
         pending.finish()
       }
@@ -105,6 +108,7 @@ class DeskdoWidget : AppWidgetProvider() {
   }
 
   private fun complete(context: Context, id: String) {
+    Reminders.dismiss(context, id)
     val data = WidgetStore.load(context) ?: return
     if (data.items.find { it.id == id }?.completing != false) return // 不在清單上，或已經在處理
     // 先打勾、把標題劃掉；送出成功後再從清單拿掉（至少停留一下，看得到勾了哪一筆）
@@ -135,7 +139,7 @@ class DeskdoWidget : AppWidgetProvider() {
         WidgetStore.remove(context, id)
         refreshAll(context)
         // 完成的可能是某一步，下一步要接著出現
-        WidgetStore.fetch(context)
+        if (WidgetStore.fetch(context)) Reminders.schedule(context)
       } else {
         WidgetStore.setCompleting(context, id, false)
         Handler(Looper.getMainLooper()).post {
@@ -228,6 +232,9 @@ class DeskdoWidget : AppWidgetProvider() {
     /** 多久自己抓一次；系統會把鬧鐘合併，實際上大約 5 到 9 分鐘 */
     private const val TICK_MS = 5 * 60_000L
 
+    /** 主畫面沒有小工具、只是要提醒時，不用那麼常抓 */
+    private const val TICK_REMIND_MS = 15 * 60_000L
+
     /** 定時抓的時候，這麼久以內拿過新資料（例如 App 開著）就不抓 */
     private const val TICK_FETCH_AGE_MS = 60_000L
 
@@ -246,12 +253,17 @@ class DeskdoWidget : AppWidgetProvider() {
      * 排好定時更新；已經排過的會換成新的。
      * 用不會吵醒手機的鬧鐘（ELAPSED_REALTIME）：手機休眠時不跑、不耗電，醒來時過期的那次會馬上補跑。
      * 重新開機、強制停止後鬧鐘會不見，所以 onUpdate 和 App 交資料過來時都會再排一次。
+     * 沒有小工具但開了到期提醒時也要抓，別的裝置新加的待辦才提醒得到。
      */
     fun scheduleTick(context: Context) {
       val ids = AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, DeskdoWidget::class.java))
-      if (ids.isEmpty()) return
+      if (ids.isEmpty() && !Reminders.on(context)) {
+        alarms(context).cancel(tickIntent(context))
+        return
+      }
+      val every = if (ids.isEmpty()) TICK_REMIND_MS else TICK_MS
       alarms(context).setInexactRepeating(
-        AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + TICK_MS, TICK_MS, tickIntent(context),
+        AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + every, every, tickIntent(context),
       )
     }
 

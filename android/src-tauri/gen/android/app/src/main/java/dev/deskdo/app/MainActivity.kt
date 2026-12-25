@@ -1,5 +1,6 @@
 package dev.deskdo.app
 
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
 import android.webkit.JavascriptInterface
@@ -22,7 +23,27 @@ class MainActivity : TauriActivity() {
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
+    // 從「最近使用」回來、畫面重建時會拿到舊的 intent，不要再打開一次
+    if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) take(intent)
     super.onCreate(savedInstanceState)
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    super.onNewIntent(intent)
+    take(intent)
+  }
+
+  /** 通知點進來的：記下要打開什麼，網頁再來拿（onResume） */
+  private fun take(intent: Intent) {
+    if (intent.action != ACTION_OPEN) return
+    OpenRequest.todo = intent.getStringExtra(EXTRA_TODO)
+    OpenRequest.view = intent.getStringExtra(EXTRA_VIEW)
+  }
+
+  companion object {
+    const val ACTION_OPEN = "dev.deskdo.app.OPEN"
+    const val EXTRA_TODO = "todo"
+    const val EXTRA_VIEW = "view"
   }
 
   /**
@@ -55,13 +76,13 @@ class MainActivity : TauriActivity() {
   }
 
   /**
-   * 從主畫面小工具點了某一筆、App 原本就在背景時：通知網頁去拿（Main.svelte 的 deskdo-open），
+   * 從主畫面小工具、通知點了某一筆，App 原本就在背景時：通知網頁去拿（Main.svelte 的 deskdo-open），
    * 網頁會打開那一筆。App 剛啟動、網頁還沒載入時，網頁載入後自己會拿。
    */
   override fun onResume() {
     super.onResume()
     pushInset()
-    if (OpenRequest.todo != null) {
+    if (OpenRequest.todo != null || OpenRequest.view != null) {
       webView?.evaluateJavascript("window.dispatchEvent(new Event('deskdo-open'))", null)
     }
   }

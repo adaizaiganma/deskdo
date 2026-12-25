@@ -1,3 +1,4 @@
+import { invoke } from "./backend";
 import { allowNotify, cancelNotify, notifyAt } from "./notify";
 import { cleanReminders, reminders, type Reminder, type ReminderConfig } from "./reminders";
 import { store } from "./store.svelte";
@@ -27,6 +28,8 @@ class Reminders {
    */
   drive(defaultOn: boolean) {
     this.config = cleanReminders(read(), defaultOn);
+    // Android 由原生程式從小工具那份清單自己算（Reminders.kt），App 沒開也會跳
+    if (this.#native) return this.#push();
     $effect.root(() => {
       $effect(() => {
         // 剛啟動、還沒有資料時先不動：不然上次排好的會被取消
@@ -48,11 +51,20 @@ class Reminders {
     });
   }
 
+  get #native() {
+    return store.prefs?.platform === "android";
+  }
+
+  #push() {
+    invoke("set_reminders", { config: $state.snapshot(this.config) }).catch(() => {});
+  }
+
   async set(patch: Partial<ReminderConfig>) {
     this.config = { ...this.config, ...patch };
     try {
       localStorage.setItem(KEY, JSON.stringify(this.config));
     } catch {}
+    if (this.#native) this.#push();
     if (this.config.on) this.denied = !(await allowNotify());
   }
 }
