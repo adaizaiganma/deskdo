@@ -222,7 +222,7 @@
     <header oncontextmenu={openMenu}>
       <h2>{t("待辦事項", "To-dos")}</h2>
     </header>
-    <TodoPanel bind:this={panel} doneKey="home.showDone" {matches} {search} />
+    <TodoPanel bind:this={panel} doneKey="home.showDone" todayKey="home.todayOnly" {matches} {search} />
   </section>
 </div>
 </div>
