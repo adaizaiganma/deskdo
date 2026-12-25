@@ -824,7 +824,7 @@ dependencies = [
 
 [[package]]
 name = "deskdo"
-version = "1.0.23"
+version = "1.0.24"
 dependencies = [
  "deskdo-core",
  "fontdue",

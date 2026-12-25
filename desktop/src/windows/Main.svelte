@@ -4,6 +4,7 @@
   import { onMount, tick } from "svelte";
   import Calendar from "../components/Calendar.svelte";
 
+  import DoneStats from "../components/DoneStats.svelte";
   import Icon, { type IconName } from "../components/Icon.svelte";
   import QuickAdd from "../components/QuickAdd.svelte";
   import Toast from "../components/Toast.svelte";
@@ -443,6 +444,7 @@
             {#if !doneOnly}
               <QuickAdd bind:this={quickAdd} defaultTag={page.defaultTag} defaultDue={page.defaultDue} />
             {/if}
+            {#if doneOnly && !searchText}<DoneStats done={scopeDone} {today} />{/if}
             {#key `${view}:${allFilter}:${scopeFolder}:${scopeTag}`}
               <TodoList
                 todos={page.todos.filter(matches)}

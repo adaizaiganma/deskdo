@@ -2,6 +2,7 @@
   import { t } from "@deskdo/core/i18n.svelte";
   import type { Snippet } from "svelte";
   import type { Todo } from "@deskdo/core/types";
+  import DoneStats from "../components/DoneStats.svelte";
   import Fab from "../components/Fab.svelte";
   import TodoGroups from "../components/TodoGroups.svelte";
   import TopBar from "../components/TopBar.svelte";
@@ -68,6 +69,7 @@
   {/if}
   <div class="scroll">
     {#if sub}<p class="sub">{sub}</p>{/if}
+    {#if byDay && done}<DoneStats {done} {today} />{/if}
     {#key listKey}
       <TodoGroups {todos} {done} {today} {showDone} {ontoggledone} {doneLimit} {byDay} {emptyText} />
     {/key}
