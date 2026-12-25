@@ -1,7 +1,8 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
-  import { onDestroy, untrack } from "svelte";
+  import { onDestroy, tick, untrack } from "svelte";
   import { fly } from "svelte/transition";
+  import { appendCheck, checkItems, continueCheck, toggleCheck } from "@deskdo/core/checklist";
   import { addDays, localDate, longDate, monthDay, nextMonday, relativeDue, rowDue } from "@deskdo/core/dates";
   import { Draft } from "@deskdo/core/draft";
   import { findLinks } from "@deskdo/core/findlinks";
@@ -73,6 +74,28 @@
     removed = true;
     store.remove(todo);
     close();
+  }
+
+  // ---- 備註裡的檢查清單 ----
+  const checks = $derived(checkItems(note));
+  let noteBox = $state<HTMLTextAreaElement>();
+
+  async function addCheck() {
+    note = appendCheck(note);
+    await tick();
+    noteBox?.focus();
+    noteBox?.setSelectionRange(note.length, note.length);
+  }
+
+  /** 在檢查項目上按 Enter，下一行接著一個新的項目 */
+  async function noteKey(e: KeyboardEvent) {
+    if (e.key !== "Enter" || e.isComposing || e.shiftKey || !noteBox || noteBox.selectionStart !== noteBox.selectionEnd) return;
+    const r = continueCheck(note, noteBox.selectionStart);
+    if (!r) return;
+    e.preventDefault();
+    note = r.note;
+    await tick();
+    noteBox.setSelectionRange(r.caret, r.caret);
   }
 
   // ---- 期限 ----
@@ -360,8 +383,14 @@
         <label class="row static top-align">
           <span class="ricon"><Icon name="note" size={22} /></span>
           <span class="sr">{t("備註", "Note")}</span>
-          <textarea class="note" placeholder={t("加上備註", "Add a note")} bind:value={note} onblur={commit}></textarea>
+          <textarea class="note" bind:this={noteBox} placeholder={t("加上備註", "Add a note")} bind:value={note} onkeydown={noteKey} onblur={commit}></textarea>
         </label>
+        <div class="checks">
+          {#each checks as c (c.line)}
+            <label class:did={c.done}><input type="checkbox" checked={c.done} onchange={() => (note = toggleCheck(note, c.line))} /><span>{c.text}</span></label>
+          {/each}
+          <button class="pill" onclick={addCheck}><Icon name="plus" size={14} stroke={1.8} />{t("檢查項目", "Checklist item")}</button>
+        </div>
         {#if links.length}
           <div class="links">
             {#each links as l (l.url)}
@@ -674,6 +703,34 @@
   .step-input::placeholder,
   .search::placeholder {
     color: var(--faint);
+  }
+  .checks {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    padding: 4px 24px 4px 60px;
+  }
+  .checks label {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+    min-height: 44px;
+    padding: 6px 0;
+    font-size: 15px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+  .checks input {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    accent-color: var(--accent);
+  }
+  .checks .did {
+    color: var(--faint);
+    text-decoration: line-through;
   }
   .links {
     display: flex;

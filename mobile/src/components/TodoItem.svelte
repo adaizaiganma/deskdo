@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from "@deskdo/core/i18n.svelte";
+  import { checkProgress } from "@deskdo/core/checklist";
   import { localDate, monthDay, relativeDue, rowDue } from "@deskdo/core/dates";
   import { store } from "@deskdo/core/store.svelte";
   import type { Todo } from "@deskdo/core/types";
@@ -17,6 +18,8 @@
   const low = $derived(todo.priority === "low" && !todo.done);
   const due = $derived(!todo.done && todo.due ? rowDue(todo.due, today, todo.dueTime, store.now) : null);
   const checked = $derived(todo.done || checking);
+  /** 備註裡有檢查清單時，顯示做到第幾項 */
+  const progress = $derived(checkProgress(todo.note));
   const next = $derived(todo.done ? undefined : store.nextOf.get(todo.id));
   /** 前一步還沒完成（標籤頁、搜尋時才看得到） */
   const waitingFor = $derived(store.waiting.has(todo.id) ? store.prevOf(todo) : undefined);
@@ -60,7 +63,7 @@
           {#if low}<span class="mi">{t("低優先", "Low")}</span>{/if}
           {#each todo.tags as tag (tag)}<span class="mi clip">#{tag}</span>{/each}
           {#if todo.source === "email"}<span class="mi"><Icon name="mail" size={13} />Gmail</span>{/if}
-          {#if todo.note && !todo.done}<span class="mi"><Icon name="note" size={13} />{t("備註", "Note")}</span>{/if}
+          {#if todo.note && !todo.done}<span class="mi"><Icon name="note" size={13} />{progress ? `${progress.done}/${progress.total}` : t("備註", "Note")}</span>{/if}
         </span>
       {/if}
       {#if next}

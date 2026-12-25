@@ -2,6 +2,7 @@
   import { t } from "@deskdo/core/i18n.svelte";
   import { tick, untrack } from "svelte";
   import { fade, slide } from "svelte/transition";
+  import { appendCheck, checkItems, checkProgress, continueCheck, toggleCheck } from "@deskdo/core/checklist";
   import { addDays, localDate, monthDay, nextMonday, relativeDue, rowDue } from "@deskdo/core/dates";
   import { Draft } from "@deskdo/core/draft";
   import { findLinks } from "@deskdo/core/findlinks";
@@ -43,6 +44,8 @@
   const draftHigh = $derived(draftPriority === "high");
   const draftLow = $derived(draftPriority === "low");
   const checked = $derived(todo.done || checking);
+  /** 備註裡有檢查清單時，顯示做到第幾項 */
+  const progress = $derived(checkProgress(todo.note));
   const source = $derived(({ email: t("來自 Gmail", "From Gmail"), claude: t("由 AI 助理新增", "Added by AI assistant"), manual: t("手動新增", "Added manually") } as Record<string, string>)[todo.source] ?? "");
   const created = $derived(localDate(todo.createdAt));
   const next = $derived(todo.done ? undefined : store.nextOf.get(todo.id));
@@ -126,6 +129,28 @@
 
   /** 標題、備註裡的網址，編輯時列在備註下面可以點 */
   const links = $derived(editing ? findLinks(`${draftTitle}\n${draftNote}`) : []);
+
+  // ---- 備註裡的檢查清單 ----
+  const checks = $derived(checkItems(editing ? draftNote : null));
+  let noteBox = $state<HTMLTextAreaElement>();
+
+  async function addCheck() {
+    draftNote = appendCheck(draftNote);
+    await tick();
+    noteBox?.focus();
+    noteBox?.setSelectionRange(draftNote.length, draftNote.length);
+  }
+
+  /** 在檢查項目上按 Enter，下一行接著一個新的項目 */
+  async function noteKey(e: KeyboardEvent) {
+    if (e.key !== "Enter" || e.isComposing || e.shiftKey || !noteBox || noteBox.selectionStart !== noteBox.selectionEnd) return;
+    const r = continueCheck(draftNote, noteBox.selectionStart);
+    if (!r) return;
+    e.preventDefault();
+    draftNote = r.note;
+    await tick();
+    noteBox.setSelectionRange(r.caret, r.caret);
+  }
 
   let dateInput = $state<HTMLInputElement>();
   function pickDate() {
@@ -317,7 +342,7 @@
             {/if}
             {#each todo.tags as tag (tag)}<span class="mi tagname" title="#{tag}"><span class="clip">#{tag}</span></span>{/each}
             {#if todo.source === "email"}<span class="mi"><Icon name="mail" size={12} stroke={1.5} />Gmail</span>{/if}
-            {#if todo.note && !todo.done}<span class="mi" title={todo.note}><Icon name="note" size={12} stroke={1.5} />{t("備註", "Note")}</span>{/if}
+            {#if todo.note && !todo.done}<span class="mi" title={todo.note}><Icon name="note" size={12} stroke={1.5} />{progress ? `${progress.done}/${progress.total}` : t("備註", "Note")}</span>{/if}
           </span>
         {/if}
       </button>
@@ -471,7 +496,14 @@
           {/if}
         </div>
       {/if}
-      <textarea class="note" placeholder={t("備註…", "Note…")} bind:value={draftNote} onblur={commit} aria-label={t("備註", "Note")}></textarea>
+      {#if checks.length}
+        <div class="checks">
+          {#each checks as c (c.line)}
+            <label class:did={c.done}><input type="checkbox" checked={c.done} onchange={() => (draftNote = toggleCheck(draftNote, c.line))} /><span>{c.text}</span></label>
+          {/each}
+        </div>
+      {/if}
+      <textarea class="note" bind:this={noteBox} placeholder={t("備註…", "Note…")} bind:value={draftNote} onkeydown={noteKey} onblur={commit} aria-label={t("備註", "Note")}></textarea>
       {#if links.length}
         <div class="links">
           {#each links as l (l.url)}
@@ -482,6 +514,7 @@
       <div class="foot">
         <span>{source}{created ? ` · ${t(`${monthDay(created, today)} 建立`, `Created ${monthDay(created, today)}`)}` : ""}</span>
         <span class="grow"></span>
+        <button class="tbtn" onclick={addCheck} title={t("在備註裡加一個可以打勾的項目（- [ ]）", "Add an item you can tick to the note (- [ ])")}><Icon name="plus" size={12} stroke={1.8} />{t("檢查項目", "Checklist item")}</button>
         <button class="tbtn danger" onclick={() => store.remove(todo)}><Icon name="trash" size={13} stroke={1.5} />{t("刪除", "Delete")}</button>
       </div>
     </div>
@@ -834,6 +867,35 @@
     font-size: 12px;
     color: var(--faint);
   }
+  .checks {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+  }
+  .checks label {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 3px 8px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+    cursor: pointer;
+  }
+  .checks label:hover {
+    background: var(--hover);
+  }
+  .checks input {
+    flex: none;
+    margin: 0;
+    accent-color: var(--accent);
+    transform: translateY(2px);
+  }
+  .checks .did {
+    color: var(--faint);
+    text-decoration: line-through;
+  }
   .note {
     font-size: 12.5px;
     line-height: 1.5;
@@ -843,6 +905,8 @@
     padding: 8px 10px;
     resize: vertical;
     min-height: 54px;
+    max-height: 260px;
+    field-sizing: content;
     outline: none;
   }
   .note::placeholder {
